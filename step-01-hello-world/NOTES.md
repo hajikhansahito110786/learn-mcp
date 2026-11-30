@@ -24,3 +24,7 @@ Wrangler reads CLOUDFLARE_API_TOKEN from the environment. The token is never sto
 - Tested locally with curl: tools/list, greet, get_time, and a bad timezone that returns isError.
 - Tested live on Cloudflare with curl.
 - Works in claude.ai: see claude.png.
+
+## Stateless test
+
+`npm test` runs two Vitest tests inside Cloudflare's local Workers runtime. One sends 20 concurrent greet calls with different names and checks that every reply contains only its own name and request id. A new McpServer is built for every request, so nothing is kept between requests. The test timeout is 30 seconds because the capped VPS shell is slow to start the runtime.

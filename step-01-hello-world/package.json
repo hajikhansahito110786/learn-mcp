@@ -4,7 +4,7 @@
   "description": "Build and deploy the smallest useful remote MCP server: two small tools, written in TypeScript, running on Cloudflare Workers, and connected to Claude and ChatGPT.",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "vitest run",
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
     "typecheck": "wrangler types && tsc"
@@ -14,8 +14,10 @@
   "license": "ISC",
   "type": "module",
   "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.1",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
+    "vitest": "^4.1.12",
     "wrangler": "^4.169.1"
   },
   "dependencies": {
