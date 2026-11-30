@@ -28,3 +28,7 @@ Wrangler reads CLOUDFLARE_API_TOKEN from the environment. The token is never sto
 ## Stateless test
 
 `npm test` runs two Vitest tests inside Cloudflare's local Workers runtime. One sends 20 concurrent greet calls with different names and checks that every reply contains only its own name and request id. A new McpServer is built for every request, so nothing is kept between requests. The test timeout is 30 seconds because the capped VPS shell is slow to start the runtime.
+
+## What Vitest is (in my own words)
+
+Vitest is a test runner. I write small checks in files under test/, and Vitest runs all of them with npm test and tells me which passed and which failed. It is like an inspector with a checklist. In this project the Cloudflare plugin makes Vitest run my server code inside a local copy of the Workers runtime, so a test behaves like the real server. Each it(...) block is one test, and each expect(...) is one check inside it. If any check fails, that test fails. By default a test gets 5 seconds, and I raised that to 30 in vitest.config.ts because my capped VPS shell is slow.
