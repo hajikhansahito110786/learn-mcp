@@ -32,3 +32,11 @@ Wrangler reads CLOUDFLARE_API_TOKEN from the environment. The token is never sto
 ## What Vitest is (in my own words)
 
 Vitest is a test runner. I write small checks in files under test/, and Vitest runs all of them with npm test and tells me which passed and which failed. It is like an inspector with a checklist. In this project the Cloudflare plugin makes Vitest run my server code inside a local copy of the Workers runtime, so a test behaves like the real server. Each it(...) block is one test, and each expect(...) is one check inside it. If any check fails, that test fails. By default a test gets 5 seconds, and I raised that to 30 in vitest.config.ts because my capped VPS shell is slow.
+
+## ChatGPT
+
+Added as a custom MCP server in ChatGPT with the same /mcp URL. In a chat I asked it to greet Haji and get the time, and it called both tools: see chatgpt.png.
+
+## Tools that helped
+
+I used Claude (free plan) and ChatGPT for help, and ran and checked every command myself.
