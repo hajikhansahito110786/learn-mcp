@@ -7,7 +7,7 @@ Live server: https://learn-mcp-step-03.bootcamp-mcp-pk.workers.dev/mcp
 - Added a resource template `note://{id}`: `resources/list` shows each note, `resources/read` returns its text.
 - Added one prompt, `summarize_notes`, with an optional `tag` argument.
 - The four tools (list_notes, get_note, create_note, delete_note) are unchanged.
-- It uses the same KV namespace (binding NOTES) as step 02, so both servers see the same notes.
+- It has its own KV namespace, learn-mcp-step-03-notes (binding NOTES), made by hand in the dashboard. Step 02 data is not shared.
 
 ## Who chooses what
 - Tool: the model chooses it.
@@ -31,3 +31,4 @@ Live server: https://learn-mcp-step-03.bootcamp-mcp-pk.workers.dev/mcp
 - The endpoint has no sign-in yet, so anyone with the URL can call the tools. Step 04 fixes that.
 
 Screenshots: claude.png, chatgpt.png
+- AGENTS.md "Copying a step" says steps 3 and 4 each get a new KV namespace. I first reused the step 02 one, then fixed it: new namespace, compatibility_date set to 2026-12-03, redeployed, tests pass (tsc 0, 10 tests).
