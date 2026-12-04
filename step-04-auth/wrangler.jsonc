@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-04",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-03",
+  "kv_namespaces": [
+    {
+      "binding": "NOTES",
+      "id": "bd1d834516c1460ab06f7b5a2711b600"
+    }
+  ],
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-04.bootcamp-mcp-pk.workers.dev" },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "3317cdc7-7a43-4691-86f3-a541b06c4cce"
+    }
+  ]
+}
