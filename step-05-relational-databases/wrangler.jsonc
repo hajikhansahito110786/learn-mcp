@@ -1,0 +1,14 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-07",
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-05.bootcamp-mcp-pk.workers.dev" },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "2cbfc0b3-6a2a-4ba4-b755-f5eed48b24b7"
+    }
+  ]
+}
