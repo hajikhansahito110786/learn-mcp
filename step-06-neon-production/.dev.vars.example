@@ -1,0 +1,13 @@
+# Copy this file to .dev.vars and fill in the values. .dev.vars is git-ignored: never commit it.
+# Names only here, no values.
+
+# Signs Better Auth sessions and tokens. Generate a new random value for this step.
+BETTER_AUTH_SECRET=
+
+# Owner role connection string for this step's Neon branch (step-06).
+# Used ONLY by the migration and seed scripts. The Worker code must never read it.
+OWNER_DATABASE_URL=
+
+# stockroom_connector connection string (NOBYPASSRLS, rows only) for the local dev branch.
+# Used by test/rls.spec.ts, and is the role the Worker connects as.
+CONNECTOR_DATABASE_URL=
