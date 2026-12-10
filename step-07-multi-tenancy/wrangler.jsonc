@@ -1,0 +1,28 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-07",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-10",
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-07.bootcamp-mcp-pk.workers.dev" },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-07-auth",
+      "database_id": "4958ddcf-b3f0-4195-9514-f50d2451e775"
+    }
+  ],
+  // The Worker reaches Neon only through Hyperdrive, as stockroom_connector (NOBYPASSRLS).
+  // Query caching must be OFF for this config (created with --caching-disabled): a cache keyed
+  // on query text can't see app.tenant_id, so it could hand one company another's rows.
+  //
+  // Locally, `wrangler dev` and the tests read the connection string from the environment
+  // variable CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE (the suffix is the binding
+  // name). Never put a connection string, or localConnectionString, in this file: it is committed.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // PLACEHOLDER: replace with the id printed by `npx wrangler hyperdrive create`.
+      "id": "58c0a8a313cd4322a6837fa914785696"
+    }
+  ]
+}

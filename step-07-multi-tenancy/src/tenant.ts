@@ -1,0 +1,206 @@
+import pg from "pg";
+import { z } from "zod";
+
+// ---------- The tenant context ----------
+//
+// One TenantContext is resolved per request, from the verified token, before any tool runs
+// (book lesson 18.10). Every tool, resource and prompt handler receives it; none of them ever
+// takes a company or user ID from its input.
+//
+// - orgId: the company the token speaks for, chosen by the user when they connected.
+// - userId: the signed-in person (the token's `sub`).
+// - role: their CURRENT role in that company, read from D1 on this request.
+// - tier: "shared" (shared tables with row-level security) or "enterprise" (its own database).
+//   Tools never look at it; only the tenant router does (phase 4).
+// - requestId: a fresh ID for this request, carried into logs and background work.
+export type Role = "owner" | "admin" | "member";
+export type Tier = "shared" | "enterprise";
+
+export type TenantContext = Readonly<{
+  orgId: string;
+  userId: string;
+  role: Role;
+  tier: Tier;
+  requestId: string;
+}>;
+
+// Why a request was refused. Each reason maps to a clear message in index.ts.
+export type TenantRefusal =
+  | "no_user"              // the token has no subject
+  | "no_company_in_token"  // the token carries no org_id (for example, issued before step 7)
+  | "not_a_member"         // the user is not (or no longer) a member of that company
+  | "unknown_role"         // the membership row holds a role this server doesn't know
+  | "unknown_tier";        // the tenant row holds a tier this server doesn't know
+
+export type TenantResolution =
+  | { ok: true; tenant: TenantContext }
+  | { ok: false; reason: TenantRefusal };
+
+// IDs from the token or D1 must be short, non-empty and free of ':' so that names built from
+// them (org:<orgId>:...) can't be confused with each other.
+const idSchema = z.string().min(1).max(128).regex(/^[^:\s]+$/);
+
+// Better Auth stores a member's roles as text, several joined by commas (for example
+// "member,admin"). Keep the strongest one we know; anything unknown is refused, not guessed.
+export function parseRole(raw: unknown): Role | null {
+  if (typeof raw !== "string") return null;
+  const roles = raw.split(",").map((r) => r.trim());
+  if (roles.includes("owner")) return "owner";
+  if (roles.includes("admin")) return "admin";
+  if (roles.includes("member")) return "member";
+  return null;
+}
+
+// A company with no tenant row is on the shared tier: the safe default, because the shared
+// database is guarded by row-level security for every company.
+function parseTier(raw: unknown): Tier | null {
+  if (raw === null || raw === undefined) return "shared";
+  if (raw === "shared" || raw === "enterprise") return raw;
+  return null;
+}
+
+// Owners and admins may run admin tools. The role was read from D1 on this request, so a
+// demoted admin loses admin tools on their next call, not when their token expires.
+export function isAdmin(tenant: TenantContext): boolean {
+  return tenant.role === "owner" || tenant.role === "admin";
+}
+
+// Resolves the tenant for a known user and company: checks the membership and reads the current
+// role and tier in ONE D1 query. Used for every MCP request (through resolveTenant) and, from
+// step 12, by background work that re-checks a TenantEnvelope before acting.
+export async function resolveTenantFor(
+  env: Env,
+  who: { userId: string; orgId: string; requestId: string },
+): Promise<TenantResolution> {
+  const userId = idSchema.safeParse(who.userId);
+  if (!userId.success) return { ok: false, reason: "no_user" };
+  const orgId = idSchema.safeParse(who.orgId);
+  if (!orgId.success) return { ok: false, reason: "no_company_in_token" };
+
+  const row = await env.AUTH_DB.prepare(
+    `SELECT m."role" AS role, t."tier" AS tier
+       FROM "member" m
+       LEFT JOIN "tenant" t ON t."org_id" = m."organizationId"
+      WHERE m."userId" = ? AND m."organizationId" = ?
+      LIMIT 1`,
+  )
+    .bind(userId.data, orgId.data)
+    .first<{ role: unknown; tier: unknown }>();
+  if (!row) return { ok: false, reason: "not_a_member" };
+
+  const role = parseRole(row.role);
+  if (!role) return { ok: false, reason: "unknown_role" };
+  const tier = parseTier(row.tier);
+  if (!tier) return { ok: false, reason: "unknown_tier" };
+
+  return {
+    ok: true,
+    tenant: Object.freeze({ orgId: orgId.data, userId: userId.data, role, tier, requestId: who.requestId }),
+  };
+}
+
+// Resolves the tenant from verified access-token claims. The company comes ONLY from the
+// token's org_id claim, which Better Auth stamped when the user picked a company at connect
+// time (see auth.ts). It is never taken from tool input, and no tool can change it.
+export async function resolveTenant(
+  env: Env,
+  claims: { sub?: unknown; org_id?: unknown },
+  requestId: string = crypto.randomUUID(),
+): Promise<TenantResolution> {
+  if (typeof claims.sub !== "string" || claims.sub === "") return { ok: false, reason: "no_user" };
+  if (typeof claims.org_id !== "string" || claims.org_id === "") {
+    return { ok: false, reason: "no_company_in_token" };
+  }
+  return resolveTenantFor(env, { userId: claims.sub, orgId: claims.org_id, requestId });
+}
+
+// ---------- Tenant-scoped names (book lesson 18.12) ----------
+
+// Each part of a name is a short, plain word: no ':' (which separates parts), no spaces.
+const keyPart = z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/, "key parts must be 1-64 of A-Z a-z 0-9 _ . -");
+
+// A Workers KV key for this company, for example tenantKey(t, "settings") gives
+// "org:<orgId>:settings". Every KV key, cache entry and log field the server writes is built
+// with this, so two companies can never share an entry.
+export function tenantKey(tenant: TenantContext, ...parts: string[]): string {
+  if (parts.length === 0) throw new Error("tenantKey needs at least one part after the company");
+  const checked = parts.map((p) => keyPart.parse(p));
+  return `org:${idSchema.parse(tenant.orgId)}:${checked.join(":")}`;
+}
+
+// A Durable Object name (step 11 on). Per-user state is named by company AND user; company-wide
+// state (a company's rate limit, for example) by company alone. Never from tool input.
+export function tenantObjectName(tenant: TenantContext, scope: "user" | "company" = "user"): string {
+  const org = idSchema.parse(tenant.orgId);
+  return scope === "company" ? `org:${org}` : `org:${org}:user:${idSchema.parse(tenant.userId)}`;
+}
+
+// ---------- The tenant envelope (book lesson 18.12) ----------
+//
+// Carried by every queue message, Workflow run, task and event from step 12 on. The handler
+// treats it as untrusted input: it parses it with this schema and then re-checks the user's
+// CURRENT membership with resolveTenantFor before each consequential action.
+export const tenantEnvelopeSchema = z.object({
+  orgId: idSchema,
+  userId: idSchema,
+  requestId: z.string().min(1).max(128),
+});
+export type TenantEnvelope = z.infer<typeof tenantEnvelopeSchema>;
+
+export function newEnvelope(tenant: TenantContext): TenantEnvelope {
+  return { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId };
+}
+
+// ---------- The one way tools reach Neon (book lesson 19.9) ----------
+
+// Log only the Postgres error code (for example 23505 or 57P01), never the message or detail:
+// those can quote row values or query parameters.
+function codeOf(e: unknown): string {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : "unknown";
+}
+
+// It opens a connection through Hyperdrive as the connector role (stockroom_connector,
+// NOBYPASSRLS), starts a transaction and sets app.tenant_id to the company from the verified
+// token. The `true` in set_config makes the setting local to this transaction, so it ends at
+// COMMIT or ROLLBACK and can never leak to the next request on the same pooled connection.
+// Row-level security then filters every query in fn to this company's rows.
+//
+// Phase 4 turns this into the tenant router: it will pick the shared or the dedicated database
+// from tenant.tier. Tools call forTenant the same way either way, so they never see the tier.
+export async function forTenant<T>(
+  env: Env,
+  tenant: TenantContext,
+  fn: (db: pg.Client) => Promise<T>,
+): Promise<T> {
+  // Fail closed: an empty company would match no rows anyway, but refuse it before connecting.
+  if (!tenant.orgId) throw new Error("forTenant called without a company");
+
+  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  // A dropped socket emits "error" on the client. Without a listener it would crash the request.
+  client.on("error", (e) => console.error("db connection error, code:", codeOf(e)));
+
+  try {
+    await client.connect();
+    await client.query("BEGIN");
+    try {
+      await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenant.orgId]);
+      const result = await fn(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (e) {
+      // If the connection is already gone, ROLLBACK fails too; the original error matters more.
+      await client.query("ROLLBACK").catch((re: unknown) =>
+        console.error("db rollback failed, code:", codeOf(re)),
+      );
+      throw e;
+    }
+  } finally {
+    // Always close the connection, and never let a closed socket become an unhandled rejection.
+    try {
+      await client.end();
+    } catch (e) {
+      console.error("db close failed, code:", codeOf(e));
+    }
+  }
+}
