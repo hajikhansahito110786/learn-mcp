@@ -120,6 +120,9 @@ export function createAuth(env: Env) {
               env.AUTH_DB.prepare(
                 'INSERT INTO "member" ("id","organizationId","userId","role","createdAt") VALUES (?,?,?,?,?)',
               ).bind(crypto.randomUUID(), orgId, user.id, "admin", now),
+              // Every company needs an explicit tier: the Worker refuses one without a tenant
+              // row (fail closed). New companies start on the shared tier.
+              env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(orgId, "shared"),
             ]);
           },
         },

@@ -23,6 +23,17 @@
       "binding": "HYPERDRIVE",
       // PLACEHOLDER: replace with the id printed by `npx wrangler hyperdrive create`.
       "id": "58c0a8a313cd4322a6837fa914785696"
+    },
+    {
+      // The dedicated tier's database: stockroom_dedicated, a second database in the same Neon
+      // branch (step-07-branch), reached as stockroom_connector. Only the tenant router in
+      // src/tenant.ts uses it. Create this config with query caching OFF, like the one above.
+      // Locally it reads CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_DEDICATED;
+      // Wrangler refuses to start `wrangler dev` or the tests if that variable is missing.
+      "binding": "HYPERDRIVE_DEDICATED",
+      // PLACEHOLDER: replace with the id of the dedicated Hyperdrive config (Cloudflare
+      // dashboard). A deploy with this placeholder fails.
+      "id": "00000000000000000000000000000000"
     }
   ],
   // Per-company cache (company settings), every key built with tenantKey: org:<orgId>:...

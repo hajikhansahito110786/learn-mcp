@@ -10,11 +10,11 @@ import { z } from "zod";
 // - orgId: the company the token speaks for, chosen by the user when they connected.
 // - userId: the signed-in person (the token's `sub`).
 // - role: their CURRENT role in that company, read from D1 on this request.
-// - tier: "shared" (shared tables with row-level security) or "enterprise" (its own database).
-//   Tools never look at it; only the tenant router does (phase 4).
+// - tier: "shared" (shared tables with row-level security) or "dedicated" (the enterprise
+//   customer's own database). Tools never look at it; only the tenant router (databaseFor) does.
 // - requestId: a fresh ID for this request, carried into logs and background work.
 export type Role = "owner" | "admin" | "member";
-export type Tier = "shared" | "enterprise";
+export type Tier = "shared" | "dedicated";
 
 export type TenantContext = Readonly<{
   orgId: string;
@@ -51,11 +51,12 @@ export function parseRole(raw: unknown): Role | null {
   return null;
 }
 
-// A company with no tenant row is on the shared tier: the safe default, because the shared
-// database is guarded by row-level security for every company.
-function parseTier(raw: unknown): Tier | null {
-  if (raw === null || raw === undefined) return "shared";
-  if (raw === "shared" || raw === "enterprise") return raw;
+// The tier from the company's tenant row. Fail closed: a missing row (null/undefined), the old
+// name "enterprise", or anything else is refused, never guessed. Falling back to "shared" would
+// send a dedicated company's queries to the shared database, where its data is not, and where
+// a mistake could write its rows among everyone else's.
+export function parseTier(raw: unknown): Tier | null {
+  if (raw === "shared" || raw === "dedicated") return raw;
   return null;
 }
 
@@ -170,14 +171,47 @@ export function codeOf(e: unknown): string {
   return typeof code === "string" ? code : "unknown";
 }
 
-// It opens a connection through Hyperdrive as the connector role (stockroom_connector,
-// NOBYPASSRLS), starts a transaction and sets app.tenant_id to the company from the verified
-// token. The `true` in set_config makes the setting local to this transaction, so it ends at
-// COMMIT or ROLLBACK and can never leak to the next request on the same pooled connection.
-// Row-level security then filters every query in fn to this company's rows.
+// ---------- The tenant router ----------
 //
-// Phase 4 turns this into the tenant router: it will pick the shared or the dedicated database
-// from tenant.tier. Tools call forTenant the same way either way, so they never see the tier.
+// The ONE place that turns a tier into a database. Each tier has a fixed Hyperdrive binding:
+// shared-tier companies use the shared database (row-level security keeps them apart), and
+// dedicated-tier companies use their own database. Both connect as stockroom_connector
+// (NOBYPASSRLS), and both have forced row-level security (defence in depth).
+//
+// Fail closed: an unknown tier, or a missing or empty binding, throws before any connection is
+// opened. There is no fallback to the shared database. test/architecture.spec.ts fails if any
+// other file in src/ names a Hyperdrive binding or opens a pg connection.
+export const DATABASE_BY_TIER = {
+  shared: "HYPERDRIVE",
+  dedicated: "HYPERDRIVE_DEDICATED",
+} as const satisfies Record<Tier, keyof Env>;
+
+export type DatabaseBinding = (typeof DATABASE_BY_TIER)[Tier];
+
+export function databaseFor(
+  env: Env,
+  tenant: TenantContext,
+): { binding: DatabaseBinding; connectionString: string } {
+  // Object.hasOwn, not `in`: a tier such as "toString" must not find something on the prototype.
+  if (typeof tenant.tier !== "string" || !Object.hasOwn(DATABASE_BY_TIER, tenant.tier)) {
+    throw new Error("tenant router: unknown tier, refusing to pick a database");
+  }
+  const binding = DATABASE_BY_TIER[tenant.tier];
+  const connectionString = (env[binding] as Hyperdrive | undefined)?.connectionString;
+  if (typeof connectionString !== "string" || connectionString === "") {
+    throw new Error(`tenant router: binding ${binding} is missing, refusing to fall back`);
+  }
+  return { binding, connectionString };
+}
+
+// It asks the tenant router for this company's database, opens a connection through that
+// Hyperdrive config as the connector role (stockroom_connector, NOBYPASSRLS), starts a
+// transaction and sets app.tenant_id to the company from the verified token. The `true` in
+// set_config makes the setting local to this transaction, so it ends at COMMIT or ROLLBACK and
+// can never leak to the next request on the same pooled connection. Row-level security then
+// filters every query in fn to this company's rows.
+//
+// Tools call forTenant the same way whatever the tier, so they never see it.
 export async function forTenant<T>(
   env: Env,
   tenant: TenantContext,
@@ -186,7 +220,13 @@ export async function forTenant<T>(
   // Fail closed: an empty company would match no rows anyway, but refuse it before connecting.
   if (!tenant.orgId) throw new Error("forTenant called without a company");
 
-  const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
+  // Throws for an unknown tier or a missing binding, before anything is opened.
+  const { binding, connectionString } = databaseFor(env, tenant);
+  // The binding name, never the connection string: this is how you confirm, in the logs, which
+  // database a company's queries reached.
+  tenantLog(tenant, "info", `db route: ${tenant.tier} (${binding})`);
+
+  const client = new pg.Client({ connectionString });
   // A dropped socket emits "error" on the client. Without a listener it would crash the request.
   client.on("error", (e) => tenantLog(tenant, "error", `db connection error, code: ${codeOf(e)}`));
 

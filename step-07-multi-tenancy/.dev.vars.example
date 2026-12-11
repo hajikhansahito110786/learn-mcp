@@ -1,13 +1,22 @@
 # Copy this file to .dev.vars and fill in the values. .dev.vars is git-ignored: never commit it.
-# Names only here, no values.
+# Names only here, no values. (You may instead keep these outside the repo and export them in
+# your shell for one command: the scripts read only process.env.)
 
 # Signs Better Auth sessions and tokens. Generate a new random value for this step.
 BETTER_AUTH_SECRET=
 
-# Owner role connection string for this step's Neon branch (step-07-branch).
+# Owner role connection string for this step's Neon branch (step-07-branch), shared database.
 # Used ONLY by the migration and seed scripts. The Worker code must never read it.
 OWNER_DATABASE_URL=
 
-# stockroom_connector connection string (NOBYPASSRLS, rows only) for the local dev branch.
-# Used by test/rls.spec.ts, and is the role the Worker connects as.
+# Owner role connection string for the dedicated database, stockroom_dedicated, in the same
+# branch. Used ONLY by scripts/migrate-all.ts and scripts/seed-dedicated.ts.
+OWNER_DATABASE_URL_DEDICATED=
+
+# stockroom_connector connection string (NOBYPASSRLS, rows only) for the shared database.
+# Used by test/rls.spec.ts and test/tenancy/, and is the role the Worker connects as.
 CONNECTOR_DATABASE_URL=
+
+# stockroom_connector connection string for stockroom_dedicated (the same role and password,
+# with the database name changed). Used by the tests that look straight at the dedicated database.
+CONNECTOR_DATABASE_URL_DEDICATED=

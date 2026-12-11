@@ -4,6 +4,7 @@
 interface __BaseEnv_Env {
 	AUTH_DB: D1Database;
 	HYPERDRIVE: Hyperdrive;
+	HYPERDRIVE_DEDICATED: Hyperdrive;
 	TENANT_KV: KVNamespace;
 	BETTER_AUTH_URL: "https://learn-mcp-step-06.bootcamp-mcp-pk.workers.dev";
 	OWNER_DATABASE_URL: string;

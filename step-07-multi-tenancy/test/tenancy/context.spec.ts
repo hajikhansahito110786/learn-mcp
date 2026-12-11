@@ -3,14 +3,15 @@
 //
 // "A request" here is what index.ts does for every call to /mcp: resolveTenant from the token
 // claims against D1, then a fresh server for that tenant. OAuth itself is skipped (the claims are
-// given directly), and D1 is the local test simulator; Neon is real, via CONNECTOR_DATABASE_URL.
+// given directly), and D1 is the local test simulator; Neon is real: the shared database via
+// CONNECTOR_DATABASE_URL, and company D's dedicated database via the HYPERDRIVE_DEDICATED binding.
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
 import type { Client } from "@modelcontextprotocol/client";
 import { resolveTenant, type TenantContext } from "../../src/tenant";
 import {
-  B_ONLY_ID, MARK_A, MARK_B, ORG_A, ORG_B, ORG_EMPTY,
-  callOk, connectAsTenant, dump, expectNoCompanyB, requireSeeded, resetLocalAuth, structured, tenantFor,
+  B_ONLY_ID, MARK_A, MARK_B, MARK_D, ORG_A, ORG_B, ORG_D, ORG_EMPTY,
+  callOk, connectAsTenant, dump, expectNoCompanyB, expectNoneOf, requireSeeded, resetLocalAuth, structured, tenantFor,
   type MatrixUser,
 } from "./helpers";
 
@@ -48,14 +49,25 @@ describe("a company the user isn't in", () => {
     expect(await request("matrix-alice", "test-matrix-c")).toEqual({ refused: "not_a_member" });
   });
 
-  it("gives a person in both companies exactly the company their token names", async () => {
-    const asA = await request("matrix-dana", ORG_A);
-    const asB = await request("matrix-dana", ORG_B);
-    if (!("names" in asA) || !("names" in asB)) throw new Error("dana should resolve in both companies");
-    expect(asA.names.length).toBeGreaterThan(0);
-    expect(asA.names.every((n) => n.startsWith(MARK_A))).toBe(true);
-    expect(asB.names.length).toBeGreaterThan(0);
-    expect(asB.names.every((n) => n.startsWith(MARK_B))).toBe(true);
+  it("refuses a shared company's admin holding a token for the dedicated company, and the reverse", async () => {
+    expect(await request("matrix-alice", ORG_D)).toEqual({ refused: "not_a_member" });
+    expect(await request("matrix-erin", ORG_A)).toEqual({ refused: "not_a_member" });
+  });
+
+  it("gives a person in every company exactly the company their token names, in that company's database", async () => {
+    // Dana is in A and B (shared database) and D (dedicated database).
+    for (const [org, mark] of [[ORG_A, MARK_A], [ORG_B, MARK_B], [ORG_D, MARK_D]] as const) {
+      const r = await request("matrix-dana", org);
+      if (!("names" in r)) throw new Error(`dana should resolve in ${org}`);
+      expect(r.names.length, org).toBeGreaterThan(0);
+      expect(r.names.every((n) => n.startsWith(mark)), org).toBe(true);
+    }
+  });
+
+  it("refuses a company whose tier row is missing: never routed to the shared database", async () => {
+    await env.AUTH_DB.prepare('DELETE FROM "tenant" WHERE "org_id" = ?').bind(ORG_D).run();
+    expect(await request("matrix-erin", ORG_D)).toEqual({ refused: "unknown_tier" });
+    expect(await request("matrix-dana", ORG_D)).toEqual({ refused: "unknown_tier" });
   });
 
   it("ignores a company ID smuggled into tool arguments", async () => {
@@ -76,14 +88,28 @@ describe("a company the user isn't in", () => {
     }
   });
 
-  it("a context for a company with no rows sees nothing, even if one were ever built", async () => {
-    // resolveTenant would refuse this (no membership); built by hand to show the database fails closed.
-    const ghost: TenantContext = { orgId: ORG_EMPTY, userId: "matrix-alice", role: "admin", tier: "shared", requestId: "r" };
-    client = await connectAsTenant(ghost);
+  it("a context for a company with no rows sees nothing, on either tier, even if one were ever built", async () => {
+    // resolveTenant would refuse these (no membership); built by hand to show each database fails closed.
+    for (const tier of ["shared", "dedicated"] as const) {
+      const ghost: TenantContext = { orgId: ORG_EMPTY, userId: "matrix-alice", role: "admin", tier, requestId: "r" };
+      client = await connectAsTenant(ghost);
+      for (const name of ["list_customers", "list_products", "list_orders"]) {
+        const result = await callOk(client, name, {});
+        expectNoneOf([MARK_A, MARK_B, MARK_D], result, `${name} as an empty ${tier} company`);
+      }
+      await client.close();
+      client = undefined;
+    }
+  });
+
+  it("a shared company's context built with the dedicated tier sees none of its own or anyone's rows", async () => {
+    // Again impossible through resolveTenant (A's tier row says shared): it shows that A's rows are
+    // not in the dedicated database at all, and RLS there shows A nothing of D's.
+    const wrongTier: TenantContext = { orgId: ORG_A, userId: "matrix-alice", role: "admin", tier: "dedicated", requestId: "r" };
+    client = await connectAsTenant(wrongTier);
     for (const name of ["list_customers", "list_products", "list_orders"]) {
       const result = await callOk(client, name, {});
-      expect(dump(result)).not.toContain(MARK_A);
-      expect(dump(result)).not.toContain(MARK_B);
+      expectNoneOf([MARK_A, MARK_B, MARK_D], result, `${name} as A routed to the dedicated database`);
     }
   });
 });
@@ -96,6 +122,21 @@ describe("access after removal", () => {
     await removeMember("matrix-bob", ORG_A);
     // Same claims as before: the token is still valid, the membership is not.
     expect(await request("matrix-bob", ORG_A)).toEqual({ refused: "not_a_member" });
+  });
+
+  it("refuses a removed member of the dedicated company on their very next request", async () => {
+    const before = await request("matrix-frank", ORG_D);
+    expect("names" in before && before.names.every((n) => n.startsWith(MARK_D))).toBe(true);
+    await removeMember("matrix-frank", ORG_D);
+    expect(await request("matrix-frank", ORG_D)).toEqual({ refused: "not_a_member" });
+  });
+
+  it("removal from the dedicated company leaves the shared ones working, and never widens them", async () => {
+    await removeMember("matrix-dana", ORG_D);
+    expect(await request("matrix-dana", ORG_D)).toEqual({ refused: "not_a_member" });
+    const asA = await request("matrix-dana", ORG_A);
+    if (!("names" in asA)) throw new Error("dana should still resolve in company A");
+    expect(asA.names.every((n) => n.startsWith(MARK_A))).toBe(true);
   });
 
   it("removal from one company leaves the other company working, and never widens it", async () => {

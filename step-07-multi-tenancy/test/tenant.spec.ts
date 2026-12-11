@@ -46,6 +46,10 @@ async function resetAuthData() {
         .prepare('INSERT INTO "member" ("id","organizationId","userId","role","createdAt") VALUES (?,?,?,?,?)')
         .bind(`m-${i}`, o, u, role, now),
     ),
+    // Every company needs an explicit tier (migration 0003): both start shared.
+    ...[ORG_A, ORG_B].map((o) =>
+      db.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(o, "shared"),
+    ),
   ]);
 }
 
@@ -79,11 +83,20 @@ describe("resolveTenant: the company comes only from the verified token", () => 
     expect((await resolveOk("dana", ORG_B)).orgId).toBe(ORG_B);
   });
 
-  it("reads the enterprise tier from the tenant table", async () => {
-    await env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier","db_binding") VALUES (?,?,?)')
-      .bind(ORG_B, "enterprise", "HYPERDRIVE_ENTERPRISE").run();
-    expect((await resolveOk("carol", ORG_B)).tier).toBe("enterprise");
-    expect((await resolveOk("alice", ORG_A)).tier).toBe("shared"); // no row: shared
+  it("reads the dedicated tier from the tenant table", async () => {
+    await env.AUTH_DB.prepare('UPDATE "tenant" SET "tier" = ? WHERE "org_id" = ?').bind("dedicated", ORG_B).run();
+    expect((await resolveOk("carol", ORG_B)).tier).toBe("dedicated");
+    expect((await resolveOk("dana", ORG_B)).tier).toBe("dedicated");
+    expect((await resolveOk("alice", ORG_A)).tier).toBe("shared");
+    expect((await resolveOk("dana", ORG_A)).tier).toBe("shared");
+  });
+
+  it("refuses a company with no tenant row (missing tier): never falls back to shared", async () => {
+    await env.AUTH_DB.prepare('DELETE FROM "tenant" WHERE "org_id" = ?').bind(ORG_A).run();
+    expect(refusal(await resolveTenant(env, { sub: "alice", org_id: ORG_A }))).toBe("unknown_tier");
+    expect(refusal(await resolveTenant(env, { sub: "dana", org_id: ORG_A }))).toBe("unknown_tier");
+    // The other company, which still has its row, is unaffected.
+    expect((await resolveOk("dana", ORG_B)).tier).toBe("shared");
   });
 
   it("refuses a token with no company in it (for example, one issued in step 6)", async () => {
@@ -133,20 +146,45 @@ describe("resolveTenant: the company comes only from the verified token", () => 
 });
 
 describe("the tenant table accepts only valid rows", () => {
-  it("rejects an unknown tier", async () => {
+  // Each insert below is for a company with no row yet, so only the tier can make it fail.
+  beforeEach(async () => {
+    await env.AUTH_DB.prepare('DELETE FROM "tenant" WHERE "org_id" = ?').bind(ORG_A).run();
+  });
+
+  it("rejects an unknown tier, and the old name enterprise", async () => {
+    for (const tier of ["gold", "enterprise", "", "Shared"]) {
+      await expect(
+        env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(ORG_A, tier).run(),
+        tier,
+      ).rejects.toThrow();
+    }
+  });
+
+  it("rejects a missing tier: there is no default", async () => {
     await expect(
-      env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(ORG_A, "gold").run(),
+      env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id") VALUES (?)').bind(ORG_A).run(),
+    ).rejects.toThrow();
+    await expect(
+      env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(ORG_A, null).run(),
     ).rejects.toThrow();
   });
 
-  it("rejects an enterprise company without a database binding, and a shared one with one", async () => {
+  it("rejects a tier for a company that doesn't exist", async () => {
     await expect(
-      env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(ORG_A, "enterprise").run(),
+      env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind("org-nobody", "shared").run(),
     ).rejects.toThrow();
-    await expect(
-      env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier","db_binding") VALUES (?,?,?)')
-        .bind(ORG_A, "shared", "HYPERDRIVE").run(),
-    ).rejects.toThrow();
+  });
+
+  it("no longer has a db_binding column: the router picks the binding from the tier", async () => {
+    const cols = await env.AUTH_DB.prepare('SELECT "name" FROM pragma_table_info(\'tenant\') ORDER BY "cid"').all<{ name: string }>();
+    expect(cols.results.map((c) => c.name)).toEqual(["org_id", "tier", "createdAt"]);
+  });
+
+  it("accepts shared and dedicated", async () => {
+    await env.AUTH_DB.prepare('INSERT INTO "tenant" ("org_id","tier") VALUES (?,?)').bind(ORG_A, "dedicated").run();
+    expect((await resolveOk("alice", ORG_A)).tier).toBe("dedicated");
+    await env.AUTH_DB.prepare('UPDATE "tenant" SET "tier" = ? WHERE "org_id" = ?').bind("shared", ORG_A).run();
+    expect((await resolveOk("alice", ORG_A)).tier).toBe("shared");
   });
 });
 

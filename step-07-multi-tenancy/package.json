@@ -6,10 +6,12 @@
   "scripts": {
     "test": "vitest run --testTimeout=120000",
     "dev": "wrangler dev",
-    "migrate": "node --env-file=.dev.vars scripts/migrate.mjs",
+    "migrate": "node scripts/migrate-all.ts",
+    "migrate:all": "node scripts/migrate-all.ts",
     "seed:tenancy": "node --env-file=.dev.vars scripts/seed-tenancy.mjs",
+    "seed:dedicated": "node scripts/seed-dedicated.ts",
     "deploy": "wrangler deploy",
-    "typecheck": "wrangler types && tsc"
+    "typecheck": "wrangler types && tsc && tsc -p scripts"
   },
   "keywords": [],
   "author": "",

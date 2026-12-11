@@ -156,6 +156,14 @@ describe("POST /accept-invitation", () => {
     const userId = (await env.AUTH_DB.prepare('SELECT "id" AS id FROM "user" WHERE "email" = ?').bind(email)
       .first<{ id: string }>())!.id;
 
+    // Sign-up made a personal company, and gave it an explicit shared tier (migration 0003: a
+    // company with no tenant row is refused, so every new company must get one).
+    const personal = await env.AUTH_DB.prepare(
+      `SELECT t."tier" AS tier FROM "member" m LEFT JOIN "tenant" t ON t."org_id" = m."organizationId"
+        WHERE m."userId" = ?`,
+    ).bind(userId).all<{ tier: string | null }>();
+    expect(personal.results).toEqual([{ tier: "shared" }]);
+
     await invite("inv-e2e", ORG_A, email);
     const before = await post("/accept-invitation", { id: "inv-e2e" }, { Cookie: cookie });
     expect(before.status).toBe(409);
