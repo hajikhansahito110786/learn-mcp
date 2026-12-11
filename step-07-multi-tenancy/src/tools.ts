@@ -5,7 +5,9 @@ import {
   runQuestion, describeSchema, compareDesigns, salesSummary,
 } from "./sales";
 import { decodeCursor, listOrders, createOrder, listProducts, listCustomers } from "./orders";
-import { isAdmin, type TenantContext } from "./tenant";
+import { codeOf, isAdmin, tenantLog, type TenantContext } from "./tenant";
+import { getSettings, updateSettings, settingsSchema, settingsValuesSchema, type Settings } from "./settings";
+import { INVITABLE_ROLES, inviteMember, listMembers, listMyCompanies, removeMember } from "./company";
 
 // The company, user and role come from the TenantContext that index.ts resolved for this
 // request (resolveTenant in tenant.ts). No tool below takes a company or user ID as input;
@@ -36,18 +38,28 @@ function latestAllowedDate(): string {
   return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
-// Log the Postgres error code only. Messages and details can quote row values or parameters.
-function failed(e: unknown) {
-  const code = (e as { code?: unknown } | null)?.code;
-  console.error("tool error, code:", typeof code === "string" ? code : "unknown");
-  return {
-    isError: true,
-    content: [{ type: "text" as const, text: "The sales database could not answer right now. Try again in a moment." }],
-  };
+// The refusal every admin-only tool gives a member. tenant.role was read from D1 on this
+// request, so a demoted admin gets it on their very next call.
+function forbidden(what: string) {
+  return userError(`403: only company admins can ${what}. Ask an admin in your company.`);
 }
+
+const settingsText = (s: Settings) =>
+  `Currency ${s.currency}, fiscal year starts in month ${s.fiscalYearStartMonth}, large-sale threshold ${s.salesThreshold}` +
+  (s.isDefault ? " (defaults: this company has not saved settings yet)." : ".");
 
 export function createServer(env: Env, tenant: TenantContext) {
   const server = new McpServer({ name: "learn-mcp-step-07", version: "1.0.0" });
+
+  // Log the error code only, on a line that starts with the company (org:<orgId>). Messages and
+  // details can quote row values, emails or parameters.
+  function failed(e: unknown, store: "sales database" | "company directory" = "sales database") {
+    tenantLog(tenant, "error", `tool error, code: ${codeOf(e)}`);
+    return {
+      isError: true,
+      content: [{ type: "text" as const, text: `The ${store} could not answer right now. Try again in a moment.` }],
+    };
+  }
 
   server.registerTool(
     "describe_schema",
@@ -324,6 +336,10 @@ export function createServer(env: Env, tenant: TenantContext) {
     },
   );
 
+  // ---------- Company: people and settings (phase 3) ----------
+  // All of these act on the company in the tenant context. None takes a company or user ID: a
+  // person is named by email, and only ever looked up among this company's members.
+
   server.registerTool(
     "list_company_members",
     {
@@ -332,24 +348,161 @@ export function createServer(env: Env, tenant: TenantContext) {
       outputSchema: z.object({
         members: z.array(z.object({ name: z.string(), email: z.string(), role: z.string() })),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
-      // tenant.role was read from D1 for this request, so a demoted admin is refused at once.
-      if (!isAdmin(tenant)) {
-        return {
-          isError: true,
-          content: [{ type: "text" as const, text: "403: only company admins can list members." }],
-        };
+      if (!isAdmin(tenant)) return forbidden("list members");
+      try {
+        const members = await listMembers(env, tenant);
+        const text = members.map((m) => `${m.name} (${m.email}): ${m.role}`).join("\n");
+        return { content: [{ type: "text", text }], structuredContent: { members } };
+      } catch (e) {
+        return failed(e, "company directory");
       }
-      const rows = await env.AUTH_DB.prepare(
-        'SELECT u."name" AS name, u."email" AS email, m."role" AS role FROM "member" m JOIN "user" u ON u."id" = m."userId" WHERE m."organizationId" = ?',
-      )
-        .bind(tenant.orgId)
-        .all<{ name: string; email: string; role: string }>();
-      const members = rows.results;
-      const text = members.map((m) => `${m.name} (${m.email}): ${m.role}`).join("\n");
-      return { content: [{ type: "text", text }], structuredContent: { members } };
+    },
+  );
+
+  server.registerTool(
+    "list_my_companies",
+    {
+      description:
+        "List the companies the signed-in user belongs to, their role in each, and which one this connection works in (current: true). Every other tool works only in the current company. To work in a different company, the user must disconnect the connector and connect again, choosing that company; no tool can switch companies.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        companies: z.array(z.object({ name: z.string(), role: z.string(), current: z.boolean() })),
+      }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      try {
+        const companies = await listMyCompanies(env, tenant);
+        const text = companies
+          .map((c) => `${c.name}: ${c.role}${c.current ? " (this connection works in this company)" : ""}`)
+          .join("\n");
+        return { content: [{ type: "text", text }], structuredContent: { companies } };
+      } catch (e) {
+        return failed(e, "company directory");
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_company_settings",
+    {
+      description:
+        "Get the signed-in company's settings: its currency (ISO code), the month its fiscal year starts (1 to 12) and its large-sale threshold. Use these to label amounts, to work out fiscal quarters and years, and to decide which sales count as large.",
+      inputSchema: z.object({}),
+      outputSchema: z.object({ settings: settingsSchema }),
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async () => {
+      try {
+        const { settings } = await getSettings(env, tenant);
+        return { content: [{ type: "text", text: settingsText(settings) }], structuredContent: { settings } };
+      } catch (e) {
+        return failed(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "update_company_settings",
+    {
+      description:
+        "Admin only. Change one or more of the signed-in company's settings: currency, fiscalYearStartMonth, salesThreshold. Fields left out keep their current values. Returns the previous and new values, so a change can be set back. Confirm the new values with the user before calling this. Members get a 403 error.",
+      inputSchema: settingsValuesSchema.partial(),
+      outputSchema: z.object({ previous: settingsSchema, settings: settingsSchema }),
+      // It overwrites values, but only the company's own three settings, and the result carries
+      // the old values so the change can be undone with one more call: not destructive.
+      // Idempotent: the same call twice leaves the same settings.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (changes) => {
+      if (!isAdmin(tenant)) return forbidden("change company settings");
+      if (Object.values(changes).every((v) => v === undefined)) {
+        return userError("Give at least one of currency, fiscalYearStartMonth or salesThreshold. Nothing was changed.");
+      }
+      try {
+        const { previous, settings } = await updateSettings(env, tenant, changes);
+        const text = `Saved. Now: ${settingsText(settings)}\nBefore: ${settingsText(previous)}`;
+        return { content: [{ type: "text", text }], structuredContent: { previous, settings } };
+      } catch (e) {
+        return failed(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    "invite_member",
+    {
+      description:
+        "Admin only. Invite someone to the signed-in company by email, as a member or an admin. This server sends NO email: it returns an acceptance link, which the admin must pass on to the person themselves. The person signs in (or creates an account) with that exact email, verifies it, and opens the link to join. Inviting the same email again while an invitation is pending renews it. Members get a 403 error.",
+      inputSchema: z.object({
+        email: z.email().max(254).describe("The email address of the person to invite"),
+        role: z.enum(INVITABLE_ROLES).default("member").describe("Their role once they accept: member or admin"),
+      }),
+      outputSchema: z.object({
+        email: z.string(),
+        role: z.enum(INVITABLE_ROLES),
+        expiresAt: z.string(),
+        acceptUrl: z.string(),
+        renewed: z.boolean(),
+      }),
+      // Adds (or renews) one pending invitation and nothing else. Repeating it doesn't add another.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ email, role }) => {
+      if (!isAdmin(tenant)) return forbidden("invite people");
+      try {
+        const r = await inviteMember(env, tenant, { email, role });
+        if (!r.ok) return userError(`${email} is already a member of your company. Nothing was changed.`);
+        const acceptUrl = `${env.BETTER_AUTH_URL}/accept-invitation?id=${encodeURIComponent(r.invitationId)}`;
+        const text =
+          `${r.reused ? "Renewed the pending invitation" : "Invited"} ${r.email} as ${r.role}, valid until ${r.expiresAt}. ` +
+          `No email was sent: give them this link yourself: ${acceptUrl}\n` +
+          "They must sign in with that exact email address, and the address must be verified, before the link works.";
+        return {
+          content: [{ type: "text", text }],
+          structuredContent: { email: r.email, role: r.role, expiresAt: r.expiresAt, acceptUrl, renewed: r.reused },
+        };
+      } catch (e) {
+        return failed(e, "company directory");
+      }
+    },
+  );
+
+  server.registerTool(
+    "remove_member",
+    {
+      description:
+        "Admin only. Remove a person from the signed-in company, by their email. Their account and any other companies they belong to are not affected; they lose access to this company on their next request. The company's last admin can't be removed. This can't be undone except by inviting them again, so confirm the exact person with the user before calling it. Members get a 403 error.",
+      inputSchema: z.object({
+        email: z.email().max(254).describe("The email address of the member to remove, as list_company_members shows it"),
+      }),
+      outputSchema: z.object({ removed: z.string() }),
+      // Destructive: it deletes a membership. Idempotent: a second call removes nothing more.
+      // NOTE: no confirmation step yet. The elicitation confirmation bound to company, user and
+      // arguments arrives in step 16 (TENANCY.md, known limits).
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+    },
+    async ({ email }) => {
+      if (!isAdmin(tenant)) return forbidden("remove people");
+      try {
+        const r = await removeMember(env, tenant, email);
+        if (!r.ok) {
+          return userError(
+            r.reason === "last_admin"
+              ? `${email} is the company's last admin and can't be removed. Make someone else an admin first.`
+              : `No member of your company has the email ${email}. Check it with list_company_members. Nothing was changed.`,
+          );
+        }
+        return {
+          content: [{ type: "text", text: `Removed ${r.email} from your company.` }],
+          structuredContent: { removed: r.email },
+        };
+      } catch (e) {
+        return failed(e, "company directory");
+      }
     },
   );
 

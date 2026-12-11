@@ -61,7 +61,44 @@ async function choose(orgId) {
 })();
 </script>`;
 
-export const consentHtml = `${head}<title>Allow access</title>
+// The link invite_member returns: /accept-invitation?id=<invitation ID>. For a signed-in person;
+// if they aren't, it shows a sign-in form first. The server (POST /accept-invitation in
+// index.ts, acceptInvitation in company.ts) does every check: signed in, invited email equals
+// theirs, email verified, invitation pending and unexpired. Text is written with textContent.
+export const acceptInvitationHtml = `${head}<title>Join a company</title>
+<h2>Stockroom: join a company</h2>
+<p>You were invited to a company on Stockroom. Sign in with the email address the invitation was sent to.</p>
+<button id="accept">Accept invitation</button>
+<div id="signin" hidden>
+<input id="email" type="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password">
+<button id="in">Sign in and accept</button>
+</div>
+<p id="msg"></p>
+<script>
+const id = new URLSearchParams(location.search).get("id") || "";
+const msg = document.getElementById("msg");
+const v = (x) => document.getElementById(x).value;
+async function accept() {
+  msg.textContent = "";
+  const res = await fetch("/accept-invitation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id }) });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) { document.getElementById("signin").hidden = false; msg.textContent = data.message || "Sign in first."; return; }
+  msg.textContent = data.message || (res.ok ? "Done." : "Could not accept the invitation.");
+  if (res.ok) document.getElementById("accept").hidden = true;
+}
+async function signInThenAccept() {
+  const res = await fetch("/api/auth/sign-in/email", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: v("email"), password: v("password") }) });
+  if (!res.ok) { const d = await res.json().catch(() => ({})); msg.textContent = d.message || "Sign-in failed."; return; }
+  document.getElementById("signin").hidden = true;
+  await accept();
+}
+if (!id) { msg.textContent = "This link has no invitation in it. Ask your admin for the full link."; document.getElementById("accept").hidden = true; }
+document.getElementById("accept").onclick = accept;
+document.getElementById("in").onclick = signInThenAccept;
+</script>`;
+
+export const consentHtml =`${head}<title>Allow access</title>
 <h2>Allow access?</h2>
 <p>An app wants to use your Stockroom sales data, for the company you chose.</p>
 <button id="yes">Allow</button><button id="no">Deny</button>

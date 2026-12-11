@@ -33,6 +33,11 @@ export const B_ONLY_ID = 9001;
 // order, the order being 2 x product 1 at 10.00.
 export const A_SEEDED = { customers: 1, products: 1, orders: 1, units: 2, revenue: 20 } as const;
 
+// Each company's company_settings row (scripts/seed-tenancy.mjs). A settings value can't carry
+// MATRIX text, so B's are spotted by value: EUR, month 4, and 9001 as the threshold.
+export const A_SETTINGS = { currency: "PKR", fiscalYearStartMonth: 7, salesThreshold: 1000 } as const;
+export const B_SETTINGS = { currency: "EUR", fiscalYearStartMonth: 4, salesThreshold: 9001 } as const;
+
 // ---------- Which entries have cross-tenant cases ----------
 //
 // coverage.spec.ts compares these lists with what the real server lists, and fails if a tool,
@@ -48,6 +53,11 @@ export const TOOLS_WITH_CASES = [
   "list_customers",
   "create_order",
   "list_company_members",
+  "list_my_companies",
+  "get_company_settings",
+  "update_company_settings",
+  "invite_member",
+  "remove_member",
 ] as const;
 // None registered yet. When you add one, add its URI (or URI template) or name here AND a
 // cross-tenant case for it in test/tenancy/, as tools.spec.ts does for tools.
@@ -68,10 +78,16 @@ const MEMBERS: [user: MatrixUser, org: string, role: string][] = [
   ["matrix-dana", ORG_B, "member"],
 ];
 
+// Each person's email in the local test D1.
+export function emailOf(user: MatrixUser): string {
+  return `${user}@example.test`;
+}
+
 export async function resetLocalAuth(): Promise<void> {
   const db = env.AUTH_DB;
   const now = new Date().toISOString();
   await db.batch([
+    db.prepare('DELETE FROM "invitation"'),
     db.prepare('DELETE FROM "tenant"'),
     db.prepare('DELETE FROM "member"'),
     db.prepare('DELETE FROM "organization"'),
@@ -79,7 +95,7 @@ export async function resetLocalAuth(): Promise<void> {
     ...USERS.map((u) =>
       db
         .prepare('INSERT INTO "user" ("id","name","email","emailVerified","createdAt","updatedAt") VALUES (?,?,?,?,?,?)')
-        .bind(u, u, `${u}@example.test`, 1, now, now),
+        .bind(u, u, emailOf(u), 1, now, now),
     ),
     ...[ORG_A, ORG_B].map((o) =>
       db.prepare('INSERT INTO "organization" ("id","name","slug","createdAt") VALUES (?,?,?,?)').bind(o, o, o, now),
@@ -176,8 +192,9 @@ export async function requireSeeded(): Promise<void> {
 
   const counts = (orgId: string) =>
     asCompany(orgId, async (db) =>
-      (await db.query<{ customers: number; products: number; orders: number; b_only: number; marked: number }>(
+      (await db.query<{ customers: number; products: number; orders: number; b_only: number; marked: number; settings: number }>(
         `select (select count(*) from customers)::int as customers,
+                (select count(*) from company_settings)::int as settings,
                 (select count(*) from products)::int as products,
                 (select count(*) from orders)::int as orders,
                 (select count(*) from orders where order_id = $1)::int
@@ -196,6 +213,21 @@ export async function requireSeeded(): Promise<void> {
   expect(a.b_only, `company A must not have ID ${B_ONLY_ID}. ${hint}`).toBe(0);
   expect(b.b_only, `company B must have customer, product and order ${B_ONLY_ID}. ${hint}`).toBe(3);
   expect(b.marked, `company B's customers don't carry ${MARK_B}. ${hint}`).toBeGreaterThan(0);
+  const settingsHint = `Run npm run migrate (migration 008), then the seed again. ${hint}`;
+  expect(a.settings, `company A has no company_settings row. ${settingsHint}`).toBe(1);
+  expect(b.settings, `company B has no company_settings row. ${settingsHint}`).toBe(1);
+}
+
+// ---------- Workers KV, the local test simulator ----------
+//
+// The same key the server builds with tenantKey(ctx, "settings"), written out by hand here so a
+// bug in tenantKey can't hide itself by being used on both sides of the test.
+export function settingsKeyOf(orgId: string): string {
+  return `org:${orgId}:settings`;
+}
+
+export async function clearSettingsCache(): Promise<void> {
+  await Promise.all([ORG_A, ORG_B].map((o) => env.TENANT_KV.delete(settingsKeyOf(o))));
 }
 
 // ---------- The server, as a company ----------

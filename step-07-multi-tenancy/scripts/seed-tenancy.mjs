@@ -7,7 +7,9 @@
 // line, all with ID 1, so a guess of "1" by company A always lands on A's own row. Company B also
 // gets customer 9001, product 9001 and order 9001, which company A does not have: the tests
 // guess those IDs as A and must find nothing. Every text value starts with MATRIX-A or MATRIX-B,
-// so a test can spot the other company's data in any tool result.
+// so a test can spot the other company's data in any tool result. Each company also gets one
+// company_settings row (migration 008, so run `npm run migrate` first): A is PKR, month 7,
+// threshold 1000; B is EUR, month 4, threshold 9001.
 //
 // Safe to run twice. For each company, in its own transaction, it deletes that company's rows
 // and inserts them again, so the markers are always exactly as below (and an order left over by
@@ -33,6 +35,9 @@ const COMPANIES = [
     products: [{ id: 1, category: 1, name: "MATRIX-A Widget", price: "10.00" }],
     customers: [{ id: 1, name: "MATRIX-A Customer", email: "customer-1@matrix-a.test", city: "MATRIX-A City" }],
     orders: [{ id: 1, customer: 1, date: "2026-01-10", items: [{ product: 1, quantity: 2 }] }],
+    // Settings can't carry the MATRIX text (a currency is three capitals), so B's are told apart
+    // by their values: EUR, month 4 and the threshold 9001.
+    settings: { currency: "PKR", month: 7, threshold: "1000.00" },
   },
   {
     org: ORG_B,
@@ -50,6 +55,7 @@ const COMPANIES = [
       { id: 1, customer: 1, date: "2026-01-11", items: [{ product: 1, quantity: 3 }] },
       { id: B_ONLY_ID, customer: B_ONLY_ID, date: "2026-01-12", items: [{ product: B_ONLY_ID, quantity: 5 }] },
     ],
+    settings: { currency: "EUR", month: 4, threshold: "9001.00" },
   },
 ];
 
@@ -74,9 +80,18 @@ async function seedCompany(company) {
     if (check.rows[0].t !== org) throw new Error(`app.tenant_id is ${check.rows[0].t}, expected ${org}`);
 
     // Children first, because of the foreign keys. Every statement names the company.
-    for (const table of ["order_items", "orders", "products", "categories", "customers"]) {
+    for (const table of ["company_settings", "order_items", "orders", "products", "categories", "customers"]) {
       await c.query(`delete from ${table} where org_id = $1`, [org]);
     }
+
+    // Migration 008's table. Re-inserted every run, so a settings test interrupted before it
+    // put A's values back is repaired by running this script again.
+    const s = company.settings;
+    await c.query(
+      `insert into company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_by)
+       values ($1, $2, $3, $4, 'seed-tenancy')`,
+      [org, s.currency, s.month, s.threshold],
+    );
 
     for (const k of company.categories) {
       await c.query("insert into categories (org_id, category_id, name) values ($1, $2, $3)", [org, k.id, k.name]);
@@ -121,7 +136,8 @@ try {
       `select (select count(*) from customers where org_id = $1)::int as customers,
               (select count(*) from products where org_id = $1)::int as products,
               (select count(*) from orders where org_id = $1)::int as orders,
-              (select count(*) from order_items where org_id = $1)::int as order_items`,
+              (select count(*) from order_items where org_id = $1)::int as order_items,
+              (select count(*) from company_settings where org_id = $1)::int as company_settings`,
       [company.org],
     );
     console.log(company.org, r.rows[0]);

@@ -151,11 +151,21 @@ export function newEnvelope(tenant: TenantContext): TenantEnvelope {
   return { orgId: tenant.orgId, userId: tenant.userId, requestId: tenant.requestId };
 }
 
+// ---------- Logs, per company ----------
+
+// Every log line written while serving a company starts with "org:<orgId> req:<requestId>", so
+// one company's lines can be found (or handed over, or deleted) without reading anyone else's.
+// Log codes and counts only: never emails, names, settings values or query parameters.
+export function tenantLog(tenant: TenantContext, level: "info" | "warn" | "error", message: string): void {
+  const prefix = `org:${tenant.orgId} req:${tenant.requestId}`;
+  console[level](`${prefix} ${message}`);
+}
+
 // ---------- The one way tools reach Neon (book lesson 19.9) ----------
 
 // Log only the Postgres error code (for example 23505 or 57P01), never the message or detail:
 // those can quote row values or query parameters.
-function codeOf(e: unknown): string {
+export function codeOf(e: unknown): string {
   const code = (e as { code?: unknown } | null)?.code;
   return typeof code === "string" ? code : "unknown";
 }
@@ -178,7 +188,7 @@ export async function forTenant<T>(
 
   const client = new pg.Client({ connectionString: env.HYPERDRIVE.connectionString });
   // A dropped socket emits "error" on the client. Without a listener it would crash the request.
-  client.on("error", (e) => console.error("db connection error, code:", codeOf(e)));
+  client.on("error", (e) => tenantLog(tenant, "error", `db connection error, code: ${codeOf(e)}`));
 
   try {
     await client.connect();
@@ -191,7 +201,7 @@ export async function forTenant<T>(
     } catch (e) {
       // If the connection is already gone, ROLLBACK fails too; the original error matters more.
       await client.query("ROLLBACK").catch((re: unknown) =>
-        console.error("db rollback failed, code:", codeOf(re)),
+        tenantLog(tenant, "error", `db rollback failed, code: ${codeOf(re)}`),
       );
       throw e;
     }
@@ -200,7 +210,7 @@ export async function forTenant<T>(
     try {
       await client.end();
     } catch (e) {
-      console.error("db close failed, code:", codeOf(e));
+      tenantLog(tenant, "error", `db close failed, code: ${codeOf(e)}`);
     }
   }
 }

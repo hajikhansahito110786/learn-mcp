@@ -8,7 +8,8 @@ import { env } from "cloudflare:workers";
 import pg from "pg";
 import { describe, it, expect } from "vitest";
 
-const BUSINESS_TABLES = ["categories", "customers", "order_items", "orders", "products"];
+// Sorted by name: the TRUNCATE check compares this list with the catalog's, in order.
+const BUSINESS_TABLES = ["categories", "company_settings", "customers", "order_items", "orders", "products"];
 
 function connectorUrl(): string {
   // .dev.vars names appear in the generated Env type only after `wrangler types`,

@@ -24,5 +24,17 @@
       // PLACEHOLDER: replace with the id printed by `npx wrangler hyperdrive create`.
       "id": "58c0a8a313cd4322a6837fa914785696"
     }
+  ],
+  // Per-company cache (company settings), every key built with tenantKey: org:<orgId>:...
+  // Neon is the source of truth; this is only a cache, and an update clears the company's entry.
+  "kv_namespaces": [
+    {
+      "binding": "TENANT_KV",
+      // PLACEHOLDER: replace with the id printed by
+      //   npx wrangler kv namespace create learn-mcp-step-07-tenant
+      // Tests and `wrangler dev` use a local simulator, so the placeholder works there; a deploy
+      // with it fails.
+      "id": "e5d92c6c56d3425a8aad0c3ee18b03b1"
+    }
   ]
 }

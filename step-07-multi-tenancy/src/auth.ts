@@ -74,12 +74,38 @@ export async function needsCompanyPicker(
   return (await chosenCompany(db, userId, session)) === null;
 }
 
+// The organization plugin also serves its own endpoints for changing companies and their people.
+// Left on, any signed-in browser session could call them directly and skip this server's rules:
+// the last-admin guard on removal, the verified-email rule on invitations, and the tenant log
+// lines. So membership changes go only through the MCP tools (src/company.ts) and the
+// /accept-invitation page; these paths answer 404. The picker still uses organization/list and
+// organization/set-active, which stay on. test/company.spec.ts checks every path below.
+export const DISABLED_ORGANIZATION_PATHS = [
+  "/organization/create",
+  "/organization/update",
+  "/organization/delete",
+  "/organization/invite-member",
+  "/organization/accept-invitation",
+  "/organization/reject-invitation",
+  "/organization/cancel-invitation",
+  "/organization/get-invitation",
+  "/organization/list-invitations",
+  "/organization/list-user-invitations",
+  "/organization/remove-member",
+  "/organization/update-member-role",
+  "/organization/leave",
+  "/organization/create-role",
+  "/organization/update-role",
+  "/organization/delete-role",
+] as const;
+
 export function createAuth(env: Env) {
   return betterAuth({
     database: env.AUTH_DB,
     baseURL: env.BETTER_AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
     emailAndPassword: { enabled: true },
+    disabledPaths: [...DISABLED_ORGANIZATION_PATHS],
     databaseHooks: {
       user: {
         create: {
@@ -101,7 +127,9 @@ export function createAuth(env: Env) {
     },
     plugins: [
       jwt(),
-      organization(),
+      // Belt and braces: its accept endpoint is disabled above, but if it is ever turned back on
+      // it must still demand a verified email, as acceptInvitation in company.ts does.
+      organization({ requireEmailVerificationOnInvitation: true }),
       mcp({
         resource: `${env.BETTER_AUTH_URL}/mcp`,
         loginPage: "/login",

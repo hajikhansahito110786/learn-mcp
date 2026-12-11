@@ -28,6 +28,7 @@ async function resetAuthData() {
   const db = env.AUTH_DB;
   const now = new Date().toISOString();
   await db.batch([
+    db.prepare('DELETE FROM "invitation"'),
     db.prepare('DELETE FROM "tenant"'),
     db.prepare('DELETE FROM "member"'),
     db.prepare('DELETE FROM "organization"'),
@@ -189,7 +190,12 @@ describe("tools use the tenant context, never tool input", () => {
     const { tools } = await client.listTools();
     expect(tools.length).toBeGreaterThan(0); // never pass on an empty list
 
-    const FORBIDDEN = /^(org|orgs|organization|organisation|company|companies|tenant|user|member|owner)[_-]?(id|ids)?$/i;
+    // A person is named by email where a tool needs one (invite_member, remove_member), and is
+    // looked up only among the caller's company. No input may carry a company or user identity:
+    // an ID, a slug, a name or a key. "email" is allowed; "userEmail", "memberId", "orgSlug",
+    // "companyName", "inviterId" and the like are not.
+    const FORBIDDEN =
+      /^(org|orgs|organization|organisation|organizations|company|companies|tenant|tenants|workspace|team|user|users|member|members|owner|account|person|people|inviter|invitee)[_-]?(id|ids|slug|name|key|email)?$/i;
     const offenders: string[] = [];
     for (const tool of tools) {
       for (const name of propertyNames(tool.inputSchema)) {
@@ -197,6 +203,11 @@ describe("tools use the tenant context, never tool input", () => {
       }
     }
     expect(offenders).toEqual([]);
+    // The check itself must bite: these names would be refused if a tool ever used them.
+    for (const bad of ["orgId", "org_id", "companyId", "userId", "memberId", "orgSlug", "companyName", "inviterId", "userEmail"]) {
+      expect(FORBIDDEN.test(bad), bad).toBe(true);
+    }
+    expect(FORBIDDEN.test("email")).toBe(false);
   });
 });
 
