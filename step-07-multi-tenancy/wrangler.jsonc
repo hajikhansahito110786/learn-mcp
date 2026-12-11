@@ -33,7 +33,7 @@
       "binding": "HYPERDRIVE_DEDICATED",
       // PLACEHOLDER: replace with the id of the dedicated Hyperdrive config (Cloudflare
       // dashboard). A deploy with this placeholder fails.
-      "id": "00000000000000000000000000000000"
+      "id": "9db9db74137b477382a7f6f52c24b181"
     }
   ],
   // Per-company cache (company settings), every key built with tenantKey: org:<orgId>:...

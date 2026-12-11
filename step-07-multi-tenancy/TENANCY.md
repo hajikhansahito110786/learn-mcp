@@ -108,7 +108,7 @@ The picker page sets the active company with the organization plugin's `set-acti
 ## 6. Still to come in this step
 
 - Per-company single sign-on: an explanation only, no code (phase 5).
-- Deploy and test in Claude and ChatGPT, including confirming each company's route in the logs (section 3a).
+- Deployed and tested by hand in Claude and ChatGPT (see NOTES.md, "Live tests"). The dedicated route was confirmed with an owner query: a setting written by the dedicated company was in `stockroom_dedicated` (1 row) and not in the shared database (0 rows). Not yet tested live: the company picker with a user in two companies.
 
 ## 7. The cross-tenant suite (`test/tenancy/`)
 
@@ -218,10 +218,10 @@ Note on bug 1: the expected failure in `test/tenancy/tools.spec.ts` ("shows A's 
 
 ### Phase 3 run
 
-Not run yet. Record here: the date and the `npm test` summary (files and tests passed), including `test/company.spec.ts` and the new cases in `test/tenancy/tools.spec.ts`, after `npm run migrate` (008) and the seed script.
+Full run after phase 3: **102 of 102 tests passed.**
 
 ### Phase 4 run
 
 **Tests that need no database (run 2026-12-11, dummy strings for both Hyperdrive variables, no connector variables set):** 6 of 6 files and **71 of 71 tests passed**: `router.spec.ts` 20, `architecture.spec.ts` 4, `tenant.spec.ts` 26, `company.spec.ts` 14, `auth.spec.ts` 4, `tenancy/coverage.spec.ts` 3. Without `CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_DEDICATED`, Wrangler refused to start the run (exit 1): it failed, it didn't skip.
 
-**Full suite against Neon:** not run yet. After `npm run migrate`, `npm run seed:tenancy` and `npm run seed:dedicated`, record here the date and the `npm test` summary, and bugs 4 and 5 from section 8.
+**Full suite against Neon (both databases):** **190 of 190 tests passed in 11 files.** After the tests, pg-cloudflare reports 12 known "This socket has been closed" unhandled rejections; they are not test failures. Bugs 4 and 5 from section 8 were not run.
