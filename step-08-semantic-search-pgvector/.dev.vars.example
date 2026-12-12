@@ -1,0 +1,30 @@
+# Copy this file to .dev.vars and fill in the values. .dev.vars is git-ignored: never commit it.
+# Names only here, no values. (You may instead keep these outside the repo and export them in
+# your shell for one command: the scripts read only process.env.)
+
+# Signs Better Auth sessions and tokens. Generate a new random value for this step.
+BETTER_AUTH_SECRET=
+
+# Owner role connection string for this step's Neon branch (step-08), shared database.
+# Used ONLY by the migration and seed scripts. The Worker code must never read it.
+OWNER_DATABASE_URL=
+
+# Owner role connection string for the dedicated database, stockroom_dedicated, in the same
+# branch. Used ONLY by scripts/migrate-all.ts and scripts/seed-dedicated.ts.
+OWNER_DATABASE_URL_DEDICATED=
+
+# stockroom_connector connection string (NOBYPASSRLS, rows only) for the shared database.
+# Used by test/rls.spec.ts and test/tenancy/, and is the role the Worker connects as.
+CONNECTOR_DATABASE_URL=
+
+# stockroom_connector connection string for stockroom_dedicated (the same role and password,
+# with the database name changed). Used by the tests that look straight at the dedicated database.
+CONNECTOR_DATABASE_URL_DEDICATED=
+
+# Step 8: Workers AI over its REST API, for npm run embed and the real-model runs of
+# npm run eval:retrieval and npm run try:hybrid (all on your machine; the deployed Worker uses the
+# AI binding and needs neither). A custom API token with Account > Workers AI > Read only, for one
+# account, with an expiry date. Deliberately NOT named CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID:
+# Wrangler reads those for every command, deploys included.
+WORKERS_AI_API_TOKEN=
+WORKERS_AI_ACCOUNT_ID=

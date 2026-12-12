@@ -1,0 +1,17 @@
+{
+  "about": "The retrieval question set (book lesson 19.16). Six questions per company, in the user's own words rather than the policy's: five the company's policies answer, each with the document and line that answers it, and one they don't cover (abstain). Each company is searched alone, as the tools search only the signed-in company. Run: npm run eval:retrieval (test embedder) or npm run eval:retrieval -- --embedder workers-ai (bge-m3). Change a question only on purpose, and record why in RETRIEVAL.md: the numbers are compared run to run.",
+  "questions": [
+    { "id": "indus-1", "company": "indus-wholesale", "question": "Can I give a brand-new shop 12% off its first order?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "indus-2", "company": "indus-wholesale", "question": "Who has to sign off if I want to give 7% off an order?", "expect": { "document": "discounts", "line": 4 } },
+    { "id": "indus-3", "company": "indus-wholesale", "question": "A customer opened a carton of tea and wants to send it back, but nothing is wrong with it. Is that allowed?", "expect": { "document": "returns", "line": 4 } },
+    { "id": "indus-4", "company": "indus-wholesale", "question": "How many orders does a new buyer have to pay upfront before they can buy on account?", "expect": { "document": "credit-terms", "line": 3 } },
+    { "id": "indus-5", "company": "indus-wholesale", "question": "What happens if a shop still hasn't paid its bill six weeks after delivery?", "expect": { "document": "credit-terms", "line": 6 } },
+    { "id": "indus-6", "company": "indus-wholesale", "question": "Do warehouse staff get paid leave on public holidays?", "expect": "abstain" },
+    { "id": "ravi-1", "company": "ravi-retail", "question": "How much can I knock off for someone shopping with us for the first time?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "ravi-2", "company": "ravi-retail", "question": "Does the loyalty card discount stack with other offers?", "expect": { "document": "discounts", "line": 5 } },
+    { "id": "ravi-3", "company": "ravi-retail", "question": "A shopper lost the receipt but wants to return a kettle. What do we do?", "expect": { "document": "returns", "line": 6 } },
+    { "id": "ravi-4", "company": "ravi-retail", "question": "Can someone bring back frozen chicken they bought yesterday?", "expect": { "document": "returns", "line": 7 } },
+    { "id": "ravi-5", "company": "ravi-retail", "question": "A business customer settled its bill in five days. Do they get anything for paying early?", "expect": { "document": "credit-terms", "line": 7 } },
+    { "id": "ravi-6", "company": "ravi-retail", "question": "What time does the security guard change shift at night?", "expect": "abstain" }
+  ]
+}

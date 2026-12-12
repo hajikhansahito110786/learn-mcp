@@ -1,0 +1,17 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ES2022",
+    "lib": ["ES2022"],
+    "moduleResolution": "bundler",
+    "isolatedModules": true,
+    // src/vectors.ts, src/passages.ts and src/retrieval.ts are also run by Node in scripts/, which
+    // needs the .ts extension in their imports.
+    "allowImportingTsExtensions": true,
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": ["./worker-configuration.d.ts", "node"]
+  },
+  "include": ["src", "worker-configuration.d.ts"]
+}

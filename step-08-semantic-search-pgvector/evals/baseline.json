@@ -1,0 +1,12 @@
+{
+  "about": "The accepted retrieval numbers per embeddings model (npm run eval:retrieval -- --check fails if a run is lower). Written only by --write-baseline; review the change in your diff before committing it.",
+  "models": {
+    "test-embedder-v1": {
+      "threshold": 0.15,
+      "foundInTop3": 8,
+      "correctAbstentions": 2,
+      "answerable": 10,
+      "offTopic": 2
+    }
+  }
+}
