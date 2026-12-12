@@ -34,7 +34,7 @@ AGENTS.md says D1 holds auth data only. This server keeps one more table there: 
 
 ### Deviation 2: the dedicated database shares the branch's compute
 
-The dedicated company's database, `stockroom_dedicated`, is a **second database inside the same Neon branch (`step-08`)**, not a separate Neon project. **It isolates data, not compute.**
+The dedicated company's database, `stockroom_dedicated`, is a **second database inside the same Neon branch (`step-08-branch`)**, not a separate Neon project. **It isolates data, not compute.**
 
 - **It isolates data.** The retailer's rows are in a different Postgres database; no query on the shared database, with or without a `WHERE`, policy bug or wrong `app.tenant_id`, can return them. `test/tenancy/dedicated.spec.ts` checks both directions.
 - **It does not isolate compute.** Both databases run on the same Neon compute endpoint, so a heavy load on one still slows the other. A noisy neighbour is not solved by this setup.
@@ -206,9 +206,9 @@ A suite that has never failed proves little. Plant each bug by hand, run the sui
 
 ### Bug 3 (optional): take down both walls on a throwaway branch (expected: the suite FAILS)
 
-This shows the Neon cases can fail too. It changes the database, so do it **only on a throwaway Neon branch**, never on `step-08` itself.
+This shows the Neon cases can fail too. It changes the database, so do it **only on a throwaway Neon branch**, never on `step-08-branch` itself.
 
-1. In the Neon console, create a child branch of `step-08` named `step-08-planted-bug` (it copies the seed rows and the `stockroom_connector` role).
+1. In the Neon console, create a child branch of `step-08-branch` named `step-08-planted-bug` (it copies the seed rows and the `stockroom_connector` role).
 2. On that child branch only, in the SQL editor (as the owner): `alter table customers no force row level security; alter table customers disable row level security;`
 3. In `.dev.vars`, temporarily point `CONNECTOR_DATABASE_URL` at the **child branch's** `stockroom_connector` connection string. Keep bug 2 in `src/orders.ts`.
 4. Run `npx vitest run test/tenancy/tools.spec.ts test/tenancy/tables.spec.ts test/rls.spec.ts`.

@@ -5,7 +5,7 @@
 # Signs Better Auth sessions and tokens. Generate a new random value for this step.
 BETTER_AUTH_SECRET=
 
-# Owner role connection string for this step's Neon branch (step-08), shared database.
+# Owner role connection string for this step's Neon branch (step-08-branch), shared database.
 # Used ONLY by the migration and seed scripts. The Worker code must never read it.
 OWNER_DATABASE_URL=
 
