@@ -33,6 +33,18 @@ export default defineConfig(async () => {
   // The Worker's config, as text, so a test can check EMBEDDER is never set for the deployed Worker.
   const wranglerConfig = readFileSync(fileURLToPath(new URL("./wrangler.jsonc", import.meta.url)), "utf8");
 
+  // The connector connection strings for the database tests, read from the shell (process.env),
+  // never from a file. wrangler.jsonc declares `secrets.required`, so Wrangler loads only those
+  // names from .dev.vars and would drop these test-only ones. A variable that isn't set is left
+  // out, so its tests FAIL with "is missing" rather than skip. Only the connector role is passed:
+  // no test needs the owner's connection string.
+  const DATABASE_TEST_VARIABLES = ["CONNECTOR_DATABASE_URL", "CONNECTOR_DATABASE_URL_DEDICATED"] as const;
+  const databaseBindings: Record<string, string> = {};
+  for (const name of DATABASE_TEST_VARIABLES) {
+    const value = process.env[name];
+    if (value) databaseBindings[name] = value;
+  }
+
   return {
     plugins: [
       cloudflareTest({
@@ -49,6 +61,7 @@ export default defineConfig(async () => {
             TEST_POLICIES: policies,
             TEST_EVALS: evals,
             EMBEDDER: "test",
+            ...databaseBindings,
           },
         },
       }),
