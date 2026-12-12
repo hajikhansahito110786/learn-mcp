@@ -1,0 +1,15 @@
+{
+  "about": "The product question set for find_products. Ten requests in a user's own words, not the descriptions' words: six that one of the eight sample products answers (expect the product's name as a slug, line 1) and four the catalogue doesn't cover (abstain). The products and their descriptions are read from db/migrations/009_policy_search.sql, the same sentences npm run embed loads. pro-abstain-1 is the live test that returned five weak matches. Run: npm run eval:products (test embedder) or npm run eval:products -- --embedder workers-ai (bge-m3). Change a question only on purpose, and record why in RETRIEVAL.md.",
+  "questions": [
+    { "id": "pro-1", "company": "catalogue", "question": "I need good rice for making biryani for a wedding.", "expect": { "document": "basmati-rice-5kg", "line": 1 } },
+    { "id": "pro-2", "company": "catalogue", "question": "Have we got a strong tea for milky chai?", "expect": { "document": "black-tea-500g", "line": 1 } },
+    { "id": "pro-3", "company": "catalogue", "question": "Something to deep-fry pakoras and samosas in.", "expect": { "document": "cooking-oil-5l", "line": 1 } },
+    { "id": "pro-4", "company": "catalogue", "question": "A big sack of atta for a roti shop.", "expect": { "document": "wheat-flour-20kg", "line": 1 } },
+    { "id": "pro-5", "company": "catalogue", "question": "A customer wants a lighter tea they can drink without milk.", "expect": { "document": "green-tea-100-bags", "line": 1 } },
+    { "id": "pro-6", "company": "catalogue", "question": "What pulses do we carry for cooking dal?", "expect": { "document": "lentils-2kg", "line": 1 } },
+    { "id": "pro-abstain-1", "company": "catalogue", "question": "Do we sell anything good for cold storage or freezing?", "expect": "abstain" },
+    { "id": "pro-abstain-2", "company": "catalogue", "question": "Do we have any laptops or computer accessories?", "expect": "abstain" },
+    { "id": "pro-abstain-3", "company": "catalogue", "question": "A customer is asking for painkillers or cough syrup.", "expect": "abstain" },
+    { "id": "pro-abstain-4", "company": "catalogue", "question": "Spare parts for a car, like brake pads or a fan belt.", "expect": "abstain" }
+  ]
+}

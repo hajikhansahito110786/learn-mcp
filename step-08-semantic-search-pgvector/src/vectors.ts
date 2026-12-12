@@ -19,14 +19,14 @@ export type EmbeddingModel = typeof EMBEDDING_MODEL | typeof TEST_EMBEDDING_MODE
 // The lowest similarity (1 - cosine distance) a search accepts, per model and per search. Below
 // it, the tool abstains. Similarities from different models live on different scales, so each
 // model has its own. Tuned with npm run eval:retrieval on evals/retrieval.json; see RETRIEVAL.md.
-// - bge-m3: STARTING VALUES, not yet measured. Run the real-model eval, pick the policy threshold
-//   from its sweep, record it in RETRIEVAL.md and NOTES.md, then --write-baseline.
-// - test embedder: 0.15, from its sweep (the highest that still abstains on both off-topic
-//   questions while finding 8/10). It guards the plumbing in CI; it says nothing about meaning.
-// The product thresholds have no question set of their own yet: keep them at or below the
-// policy threshold, and check find_products by hand in Claude and ChatGPT.
+// - bge-m3 policy: 0.50, measured (10/10 found, 2/2 abstentions; safe band 0.45 to 0.55).
+// - bge-m3 product: 0.50, from npm run eval:products (evals/products.json). Right and off-topic
+//   scores overlap, so no value is perfect: 0.50 finds 5/6 and abstains on 3/4, including the
+//   live "cold storage" query. The fix is richer product descriptions, not a tighter number.
+// - test embedder: 0.15 for both, from its sweeps. It guards the plumbing in CI; it says nothing
+//   about meaning.
 export const ABSTAIN_THRESHOLDS: Record<EmbeddingModel, { policy: number; product: number }> = {
-  [EMBEDDING_MODEL]: { policy: 0.5, product: 0.45 },
+  [EMBEDDING_MODEL]: { policy: 0.5, product: 0.5 },
   [TEST_EMBEDDING_MODEL]: { policy: 0.15, product: 0.15 },
 };
 

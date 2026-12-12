@@ -17,6 +17,7 @@ How this server's search by meaning works, how it is measured, how the threshold
 | Loader for a live company | `scripts/embed.ts` (`npm run embed`) |
 | Question set and accepted numbers | `evals/retrieval.json`, `evals/baseline.json` |
 | Eval | `scripts/retrieval-eval.ts` (logic), `scripts/eval-retrieval.ts` (`npm run eval:retrieval`), `test/retrieval.spec.ts` (in `npm test`) |
+| Product question set and eval | `evals/products.json`, `scripts/eval-products.ts` (`npm run eval:products`) |
 | Hybrid trial | `evals/product-codes.json`, `scripts/try-hybrid.ts` (`npm run try:hybrid`) |
 | Plan and sizes | `scripts/explain-search.ts` (`npm run explain:search`) |
 
@@ -36,7 +37,11 @@ The real model is measured by hand, because it needs the token:
 ```bash
 npm run eval:retrieval -- --embedder workers-ai           # report and threshold sweep
 npm run eval:retrieval -- --embedder workers-ai --check   # against the bge-m3 baseline, once recorded
+npm run eval:products                                     # find_products' question set, test embedder
+npm run eval:products -- --embedder workers-ai            # ... with bge-m3: report and threshold sweep
 ```
+
+`npm run eval:products` reads the eight sample products' descriptions from migration 009 and needs no database; with `--embedder workers-ai` it needs only `WORKERS_AI_API_TOKEN` and `WORKERS_AI_ACCOUNT_ID` in the environment. It has no baseline or `--check` yet.
 
 ## 3. How the eval measures
 
@@ -58,18 +63,52 @@ npm run eval:retrieval -- --embedder workers-ai --check   # against the bge-m3 b
 
 The test embedder hashes words. It has no idea of meaning: "knock off" and "15% off" share only "off". Its numbers guard the plumbing in CI (splitting, line numbers, ranking, the threshold rule, company scoping). They say nothing about answer quality.
 
-### bge-m3 (`@cf/baai/bge-m3`): **not run yet**
+### bge-m3 (`@cf/baai/bge-m3`), threshold 0.50: measured 2026-12-12
 
-Run `npm run eval:retrieval -- --embedder workers-ai` and record here, and in NOTES.md:
+`npm run eval:retrieval -- --embedder workers-ai`:
 
 | | Result |
 |---|---|
-| Threshold chosen | |
-| Found in the top three | /10 |
-| Correct abstentions | /2 |
-| Date | |
+| Threshold chosen | **0.50** (kept) |
+| Found in the top three | **10/10**, every one at rank 1 |
+| Correct abstentions | **2/2** |
+| Highest off-topic similarity | 0.434 |
+| Lowest similarity of a correct passage | 0.583 |
+| Safe band in the sweep (10/10 and 2/2) | 0.45 to 0.55 |
 
-Then set `ABSTAIN_THRESHOLDS["@cf/baai/bge-m3"].policy` in `src/vectors.ts` to the chosen threshold, and run `npm run eval:retrieval -- --embedder workers-ai --write-baseline`. Commit both together, with the sweep in your notes.
+### Products (`find_products`), bge-m3, threshold 0.50: measured 2026-12-12
+
+`npm run eval:products -- --embedder workers-ai` on `evals/products.json` (six requests one sample product answers, four the catalogue doesn't: cold storage, laptops, medicine, car parts):
+
+| | Result |
+|---|---|
+| Threshold chosen | **0.50** (was 0.45, a guess) |
+| Found in the top three | **5/6** |
+| Correct abstentions | **3/4** (2/4 at the old 0.45) |
+| Highest off-topic similarity | 0.502 |
+| Lowest similarity of a right product | 0.431 |
+| The live cold-storage query | 0.482: now abstains |
+
+Sweep (the run was at the old 0.45; the sweep uses the same vectors):
+
+| Threshold | Found in top 3 | Wrong abstentions | Correct abstentions |
+|---|---|---|---|
+| 0.10 to 0.40 | 6/6 | 0 | 0/4 |
+| 0.45 | 5/6 | 1 | 2/4 |
+| **0.50** | **5/6** | **1** | **3/4** |
+| 0.55 | 4/6 | 1 | 4/4 |
+| 0.60 | 3/6 | 3 | 4/4 |
+| 0.65 | 1/6 | 5 | 4/4 |
+| 0.70 to 0.80 | 0/6 | 6 | 4/4 |
+
+What the per-question lines show at 0.50:
+
+- **pro-6 (lentils) is the one miss.** Lentils scored 0.431, ranked third behind basmati rice (0.444) and wheat flour (0.435), so it is found only at thresholds up to 0.431, where at most one off-topic request (car parts, 0.423) abstains.
+- **pro-abstain-3 (medicine) still gets through**, by 0.002: green tea scored 0.502.
+- **pro-2 (strong tea for milky chai) finds black tea at rank 2** (0.546), behind green tea (0.574). It counts as found, and it is also why 0.55 loses it.
+- **Right answers still come with weak neighbours.** For example, pro-3 returns cooking oil (0.558) with rice (0.525) and black tea (0.501).
+
+With the test embedder (threshold 0.15, 2026-12-12): 4/6 found, 4/4 correct abstentions. pro-3 ("deep-fry pakoras") and pro-6 ("pulses for cooking dal") share no stemmed word with their product's description, so a word-hashing embedder misses them; as with the policies, this only checks the plumbing.
 
 ## 5. Choosing the threshold
 
@@ -92,9 +131,11 @@ The threshold is the lowest similarity the search accepts. Below it, the tool ab
 
 0.10 lets an off-topic question through (indus-6's nearest rule scores 0.114). 0.20 starts abstaining on questions the policies answer.
 
-**bge-m3: 0.5 is a starting value, not a measurement.** Similarities from different models live on different scales, so each model has its own threshold (`ABSTAIN_THRESHOLDS`). Replace 0.5 with the value from the real sweep (section 4).
+**bge-m3: keep 0.50.** Similarities from different models live on different scales, so each model has its own threshold (`ABSTAIN_THRESHOLDS`). The real sweep (section 4) found 10/10 and abstained on 2/2 at every threshold from 0.45 to 0.55. The highest off-topic question scored **0.434** and the lowest correct passage **0.583**, so 0.50 sits near the middle of that gap: about 0.07 above the off-topic score and 0.08 below the weakest right answer. The rule above ("the highest threshold that still finds the most") would allow 0.55, but 0.55 leaves only 0.03 between the threshold and the weakest right answer, so one rephrased question could fall below it. Twelve questions are too few to trust an edge that close; 0.50 keeps a margin on both sides. Re-check it whenever the question set or the policies change.
 
-**Products** (`find_products`) have their own threshold, with no question set of their own yet (0.45 for bge-m3, 0.15 for the test embedder). Keep it at or below the policy threshold, and check it by hand in Claude and ChatGPT. Adding product questions to the set is the next improvement.
+**Products** (`find_products`) have their own threshold. It used to be a guess (0.45 for bge-m3, kept below the policy threshold), and the live test showed it is too loose: "Do we sell anything good for cold storage or freezing?" returned five weak matches instead of abstaining. Products now have their own question set (`evals/products.json`, `npm run eval:products`).
+
+**bge-m3 products: 0.50, a trade-off, not a clean cut.** Unlike the policies, the right and off-topic scores **overlap**: the weakest right product scores 0.431 and the strongest off-topic request 0.502. So no threshold finds every product and abstains on every off-topic request. At 0.50 the search finds 5/6 and abstains on 3/4 (up from 2/4 at 0.45), and the live cold-storage query (0.482) now abstains. 0.55 would abstain on 4/4 but find only 4/6. Following the rule above, a wrong product offered as a match costs more than a "not found", but losing a third of the right answers is too much for one more abstention, so 0.50 it is. The threshold can't fix an overlap; better descriptions can (section 9). The test embedder's product threshold stays 0.15.
 
 **The same model on both sides.** A vector from one model can't be compared with one from another, even at the same 1,024 numbers. Every stored vector records its `embedding_model`, and the search compares only vectors made by the model that embedded the question. So switching models never mixes them; it finds nothing until the documents are embedded again.
 
@@ -140,11 +181,18 @@ It prints the pgvector version, the table and index sizes, and two plans for the
 
 Codes such as "10kg" are in the product **names**, which aren't embedded. The descriptions say "10 kg". So search by meaning can't see them, and search by words finds all three. Words also "won" the meaning questions partly by accident: the `simple` configuration keeps words such as "in" and "can", which the cooking oil's description happens to contain.
 
-### bge-m3: **not run yet**
+### bge-m3: measured 2026-12-12
 
-Run `npm run try:hybrid -- --embedder workers-ai`.
+`npm run try:hybrid -- --embedder workers-ai`:
 
-**Decision:** hybrid search is **not** added to `find_products` yet. Add it only if, with bge-m3, it wins the code questions and loses nothing on the meaning questions. If it is added, add these questions to a product question set first, so CI keeps measuring it. A cheaper alternative to consider first: embed `name + description` instead of the description alone.
+| First result right | By meaning | By words | Hybrid |
+|---|---|---|---|
+| Code questions | 3/3 | 3/3 | 3/3 |
+| Meaning questions | 3/3 | 3/3 | 3/3 |
+
+Unlike the test embedder, bge-m3 matches "10kg" to "10 kg" on its own.
+
+**Decision: no hybrid search.** The rule was to add it only if, with bge-m3, it wins the code questions and loses nothing on the meaning questions. All three methods got all six right, so hybrid wins nothing here and would add a second index, a second query and a merge step to `find_products` for no measured gain. Revisit it if the catalogue gains real SKUs (codes such as `IND-RC-05` that no description contains): add those questions to `evals/products.json` first, then re-run this trial. A cheaper alternative to try before hybrid: embed `name + description` instead of the description alone.
 
 ## 8. Cost
 
@@ -158,7 +206,7 @@ Run `npm run try:hybrid -- --embedder workers-ai`.
 
 ## 9. Known limits
 
-- **bge-m3 numbers, threshold and the hybrid decision are pending the real-model run** (sections 4, 5 and 7).
-- **The product threshold isn't measured** by a question set (section 5).
+- **Product descriptions are too thin for a clean threshold** (sections 4 and 5). Each is one short sentence, so a request in a user's words can score below an off-topic one: the lentils say "masoor daal" and "protein-rich staple", but never "dal" or "pulses". The fix is richer descriptions (other names, spellings and uses), then `npm run embed` and `npm run eval:products` again, and a new threshold from the new sweep. **Not done yet.**
+- **The question sets are small** (twelve policy questions, ten product questions). They show where the threshold's safe band is, not how wide it really is (section 5).
 - **The eval ranks in memory.** That matches the exact scan the planner uses at this size, but not an HNSW index scan (section 3).
 - **The test embedder can't measure meaning.** CI catches broken plumbing, not a worse model or a worse split (section 4).

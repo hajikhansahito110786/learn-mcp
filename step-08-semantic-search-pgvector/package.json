@@ -12,6 +12,7 @@
     "seed:dedicated": "node scripts/seed-dedicated.ts",
     "embed": "node scripts/embed.ts",
     "eval:retrieval": "node scripts/eval-retrieval.ts",
+    "eval:products": "node scripts/eval-products.ts",
     "try:hybrid": "node scripts/try-hybrid.ts",
     "explain:search": "node scripts/explain-search.ts",
     "deploy": "wrangler deploy",

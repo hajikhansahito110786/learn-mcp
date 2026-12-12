@@ -12,7 +12,7 @@
       "binding": "AUTH_DB",
       "database_name": "learn-mcp-step-08-auth",
       // PLACEHOLDER: replace with the id of the D1 database learn-mcp-step-08-auth.
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "722ba504-c315-4db4-b010-f3799f9dd736"
     }
   ],
   // The Worker reaches Neon only through Hyperdrive, as stockroom_connector (NOBYPASSRLS).
@@ -26,7 +26,7 @@
     {
       "binding": "HYPERDRIVE",
       // PLACEHOLDER: replace with the id of the Hyperdrive config learn-mcp-step-08 (dashboard, caching off).
-      "id": "00000000000000000000000000000000"
+      "id": "b6a41a279e2141a69a4b4df1591114c9"
     },
     {
       // The dedicated tier's database: stockroom_dedicated, a second database in the same Neon
@@ -37,7 +37,7 @@
       "binding": "HYPERDRIVE_DEDICATED",
       // PLACEHOLDER: replace with the id of the dedicated Hyperdrive config (Cloudflare
       // dashboard). A deploy with this placeholder fails.
-      "id": "00000000000000000000000000000000"
+      "id": "4057abd71d6a439f9bdd001957b82131"
     }
   ],
   // Workers AI, for embeddings (bge-m3, 1,024 numbers per text). Only src/embed.ts may use it
@@ -53,7 +53,7 @@
       //   npx wrangler kv namespace create learn-mcp-step-08-tenant
       // Tests and `wrangler dev` use a local simulator, so the placeholder works there; a deploy
       // with it fails.
-      "id": "00000000000000000000000000000000"
+      "id": "4c89e38ae26c4b55b84f5757cdf9039e"
     }
   ]
 }
