@@ -2,7 +2,7 @@
 
 Live server: https://learn-mcp-step-08.bootcamp-mcp-pk.workers.dev/mcp
 
-Defence video: <link>
+Defence video: https://www.youtube.com/watch?v=wihcjS2IJ8Q
 
 ## What I built
 - Copied step 07 into step-08-semantic-search-pgvector and renamed everything to learn-mcp-step-08.
@@ -80,8 +80,8 @@ Defence video: <link>
 Practice:
 
 ## Reflection (my own words)
-- What I learned:
-- What was hard and how I got past it:
+
+- What I learned: I learned how to keep a dedicated database for some clients and a shared database for others in our tenancy app. In this step, the AI worker concept was interesting: it does not give only a yes or no answer, but a full, intelligent answer, so a businessman can benefit and clients will find it helpful for resolving their queries.
+- What was hard and how I got past it: It was tough to measure correctness in the previous step.
 - What I will learn next on my own:
-i learned how to keep dedicated database for some client and shared database in our tenancy app 
-it was tough to measure its correctness inprevious step and here ai worker concept was intesting , i learned how niceli ai worker responsed not ony yes or no answer but full intelegance businessman can be benifited this client will find it helpful resolving thier queries thanks
+audit history whatsup communication for client and busnessman queries more product description 
