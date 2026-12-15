@@ -1,0 +1,56 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "learn-mcp-step-09",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-15",
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-09.bootcamp-mcp-pk.workers.dev" },
+  // Secret NAMES only (values: `wrangler secret put` for the deployed Worker). Declaring them here
+  // lets `wrangler types` type them without reading any .dev.vars file.
+  "secrets": { "required": ["BETTER_AUTH_SECRET"] },
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-09-auth",
+      // The id of the D1 database learn-mcp-step-09-auth (this step's own, not step 8's).
+      "database_id": "33107493-ae0c-4ef2-b46c-20c92fc3af87"
+    }
+  ],
+  // The Worker reaches Neon only through Hyperdrive, as stockroom_connector (NOBYPASSRLS).
+  // Query caching must be OFF for this config (created with --caching-disabled): a cache keyed
+  // on query text can't see app.tenant_id, so it could hand one company another's rows.
+  //
+  // Locally, `wrangler dev` and the tests read the connection string from the environment
+  // variable CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE (the suffix is the binding
+  // name). Never put a connection string, or localConnectionString, in this file: it is committed.
+  "hyperdrive": [
+    {
+      "binding": "HYPERDRIVE",
+      // The Hyperdrive config learn-mcp-step-09 (shared database neondb, caching off).
+      "id": "09490820a4394298a0ac79b2f7b29ab9"
+    },
+    {
+      // The dedicated tier's database: stockroom_dedicated, a second database in the same Neon
+      // branch (step 9's), reached as stockroom_connector. Only the tenant router in
+      // src/tenant.ts uses it. Create this config with query caching OFF, like the one above.
+      // Locally it reads CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_DEDICATED;
+      // Wrangler refuses to start `wrangler dev` or the tests if that variable is missing.
+      "binding": "HYPERDRIVE_DEDICATED",
+      // The Hyperdrive config learn-mcp-step-09-dedicated (stockroom_dedicated, caching off).
+      "id": "fc872fbdb2c840b0a537340d800ff72f"
+    }
+  ],
+  // Workers AI, for embeddings (bge-m3, 1,024 numbers per text). Only src/embed.ts may use it
+  // (test/architecture.spec.ts). The tests turn remote bindings off and embed with the
+  // deterministic test embedder instead (EMBEDDER=test, set only in vitest.config.ts: never here).
+  "ai": { "binding": "AI" },
+  // Per-company cache (company settings), every key built with tenantKey: org:<orgId>:...
+  // Neon is the source of truth; this is only a cache, and an update clears the company's entry.
+  "kv_namespaces": [
+    {
+      "binding": "TENANT_KV",
+      // The id of the KV namespace learn-mcp-step-09-tenant. Tests and `wrangler dev` use a
+      // local simulator, so they never touch it.
+      "id": "bc65ff38e4d44144b768d2553b8c0564"
+    }
+  ]
+}

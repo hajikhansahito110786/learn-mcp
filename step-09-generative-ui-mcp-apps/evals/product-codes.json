@@ -1,0 +1,13 @@
+{
+  "about": "The hybrid-search trial (npm run try:hybrid): three questions that name a product by its code (a pack size, as the sample catalogue has no SKUs), and three that describe a need, each with the product that should come first. It decides whether find_products needs search by words beside search by meaning; see RETRIEVAL.md.",
+  "codeQuestions": [
+    { "question": "Do we stock the 10kg pack?", "expect": "Sugar 10kg" },
+    { "question": "500g", "expect": "Black Tea 500g" },
+    { "question": "Send me the 5L one", "expect": "Cooking Oil 5L" }
+  ],
+  "meaningQuestions": [
+    { "question": "something for making kadak chai", "expect": "Black Tea 500g" },
+    { "question": "flour for making roti", "expect": "Wheat Flour 20kg" },
+    { "question": "what can I fry samosas in?", "expect": "Cooking Oil 5L" }
+  ]
+}
