@@ -24,6 +24,8 @@ import {
   type MatrixUser,
 } from "./helpers";
 import { textOf } from "../mcp-client";
+import { latestAllowedDate } from "../../src/schemas";
+import { buildCreateOrderArgs, type FormState } from "../../widgets/logic/order-form";
 
 type Order = { order_id: number; customer_id: number; customer_name: string };
 type Totals = { orders: number; units: number; revenue: number };
@@ -78,6 +80,24 @@ function orderCounts(orgId: string) {
     )).rows[0],
   );
 }
+
+// create_order's arguments exactly as the OrderForm widget builds them when the user presses
+// "Place order" (widgets/logic/order-form.ts), so these cases send the server what the widget
+// would send through the host.
+function formArgs(customerId: number, productId: number, quantity = 1): Record<string, unknown> {
+  const state: FormState = { customerId, orderDate: "", lines: [{ key: 1, productId, quantity: String(quantity) }] };
+  const built = buildCreateOrderArgs(state, latestAllowedDate());
+  if (!built.ok) throw new Error(`the form refused its own input: ${built.errors.join(" ")}`);
+  return built.args;
+}
+
+type FormOut = {
+  customers: { customer_id: number; name: string; city: string }[];
+  products: { product_id: number; name: string; category: string }[];
+  customersTruncated: boolean;
+  productsTruncated: boolean;
+  prefill: { customerId: number | null; items: { productId: number; quantity: number }[] };
+};
 
 // A company's settings row, read as that company.
 function settingsRow(orgId: string): Promise<SettingsValues | undefined> {
@@ -330,7 +350,76 @@ function casesFor(actor: Actor, client: () => Client): Cases {
       },
     },
 
+    open_order_form: {
+      "shows only its own customers and products": async () => {
+        const result = await callOk(client(), "open_order_form", {});
+        const out = structured<FormOut>(result);
+        expect(out.customers.length).toBe(actor.seeded.customers);
+        expect(out.products.length).toBe(actor.seeded.products);
+        expect(out.customers.every((c) => c.name.startsWith(actor.mark) && c.city.startsWith(actor.mark))).toBe(true);
+        expect(out.products.every((p) => p.name.startsWith(actor.mark))).toBe(true);
+        expect(out).toMatchObject({ customersTruncated: false, productsTruncated: false });
+        for (const id of actor.foreignIds) {
+          expect(out.customers.map((c) => c.customer_id)).not.toContain(id);
+          expect(out.products.map((p) => p.product_id)).not.toContain(id);
+        }
+        noOthers(result, "open_order_form");
+      },
+      "finds nothing when searching for other companies' customer or product names": async () => {
+        for (const o of actor.others) {
+          for (const name of [o.mark, `${o.mark} Customer`, `${o.mark} Widget`, `${o.mark} Secret Product`]) {
+            const result = await callOk(client(), "open_order_form", { customerSearch: name, productSearch: name });
+            const out = structured<FormOut>(result);
+            expect(out.customers, name).toEqual([]);
+            expect(out.products, name).toEqual([]);
+            noOthers(result, `open_order_form(search ${name})`);
+          }
+        }
+      },
+      "a pre-fill of another company's IDs shows none of its data": async () => {
+        for (const id of actor.foreignIds) {
+          const result = await callOk(client(), "open_order_form", { customerId: id, items: [{ productId: id, quantity: 1 }] });
+          const out = structured<FormOut>(result);
+          // The lists are still only its own; the pre-fill is only the numbers the caller sent.
+          expect(out.customers.map((c) => c.customer_id)).not.toContain(id);
+          expect(out.products.map((p) => p.product_id)).not.toContain(id);
+          expect(out.prefill).toEqual({ customerId: id, items: [{ productId: id, quantity: 1 }] });
+          noOthers(result, `open_order_form(pre-fill ${id})`);
+        }
+      },
+      "orders nothing in any company": async () => {
+        const companies = [actor.org, ...actor.others.map((o) => o.org)];
+        const before = await Promise.all(companies.map(orderCounts));
+        await callOk(client(), "open_order_form", { customerId: 1, items: [{ productId: 1, quantity: 2 }] });
+        expect(await Promise.all(companies.map(orderCounts))).toEqual(before);
+      },
+    },
+
     create_order: {
+      "the order form's arguments with another company's customer ID are refused, and nothing is created": async () => {
+        for (const id of actor.foreignIds) await expectOrderRefused(formArgs(id, 1), "Customer", id);
+      },
+      "the order form's arguments with another company's product ID on its own customer are refused": async () => {
+        for (const id of actor.foreignIds) await expectOrderRefused(formArgs(1, id), "Product", id);
+      },
+      "control: the order form's arguments with its own IDs create its own order": async () => {
+        const othersBefore = await Promise.all(actor.others.map((o) => orderCounts(o.org)));
+        const result = await callOk(client(), "create_order", formArgs(1, 1, 3));
+        const order = structured<{ order: { order_id: number; customer_id: number; items: { quantity: number }[] } }>(result).order;
+        try {
+          expect(order.customer_id).toBe(1);
+          expect(order.items.map((i) => i.quantity)).toEqual([3]);
+          const seen = await asCompany(actor.org, async (db) =>
+            (await db.query("select 1 from orders where order_id = $1", [order.order_id])).rowCount);
+          expect(seen).toBe(1);
+          expect(await Promise.all(actor.others.map((o) => orderCounts(o.org)))).toEqual(othersBefore);
+        } finally {
+          await commitAsCompany(actor.org, async (db) => {
+            await db.query("delete from order_items where org_id = $1 and order_id = $2", [actor.org, order.order_id]);
+            await db.query("delete from orders where org_id = $1 and order_id = $2", [actor.org, order.order_id]);
+          });
+        }
+      },
       "refuses another company's customer ID and creates nothing": async () => {
         for (const id of actor.foreignIds) {
           await expectOrderRefused({ customerId: id, items: [{ productId: 1, quantity: 1 }] }, "Customer", id);

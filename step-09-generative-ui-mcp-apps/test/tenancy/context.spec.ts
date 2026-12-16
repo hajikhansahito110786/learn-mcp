@@ -9,8 +9,10 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { env } from "cloudflare:workers";
 import type { Client } from "@modelcontextprotocol/client";
 import { resolveTenant, type TenantContext } from "../../src/tenant";
+import { latestAllowedDate } from "../../src/schemas";
+import { buildCreateOrderArgs } from "../../widgets/logic/order-form";
 import {
-  B_ONLY_ID, MARK_A, MARK_B, MARK_D, ORG_A, ORG_B, ORG_D, ORG_EMPTY,
+  B_ONLY_ID, MARK_A, MARK_B, MARK_D, ORG_A, ORG_B, ORG_D, ORG_EMPTY, asCompany,
   callOk, connectAsTenant, dump, expectNoCompanyB, expectNoneOf, requireSeeded, resetLocalAuth, structured, tenantFor,
   type MatrixUser,
 } from "./helpers";
@@ -146,6 +148,44 @@ describe("access after removal", () => {
     if (!("names" in asB)) throw new Error("dana should still resolve in company B");
     expect(asB.names.every((n) => n.startsWith(MARK_B))).toBe(true);
   });
+
+  // The order form, end to end: the member opens it, is removed, then presses "Place order". The
+  // widget's create_order reaches the server as a new request with the same token claims, so it
+  // is refused by resolveTenant before any server or tool runs, and nothing is ordered anywhere.
+  for (const [user, org, mark] of [["matrix-bob", ORG_A, MARK_A], ["matrix-frank", ORG_D, MARK_D]] as const) {
+    it(`refuses ${user}'s order form submit after removal from ${org}, and no company gains an order`, async () => {
+      const counts = () => Promise.all([ORG_A, ORG_B, ORG_D].map((o) =>
+        asCompany(o, async (db) => (await db.query<{ n: number }>("select count(*)::int as n from orders")).rows[0].n)));
+
+      // Before removal: the form opens with the company's own customers and products.
+      const before = await resolveTenant(env, { sub: user, org_id: org }, "req-form-open");
+      if (!before.ok) throw new Error(`${user} should resolve in ${org}`);
+      client = await connectAsTenant(before.tenant);
+      const form = structured<{ customers: { customer_id: number; name: string }[]; products: { product_id: number }[] }>(
+        await callOk(client, "open_order_form", {}),
+      );
+      await client.close();
+      client = undefined;
+      expect(form.customers.length).toBeGreaterThan(0);
+      expect(form.customers.every((c) => c.name.startsWith(mark))).toBe(true);
+
+      // The arguments the widget would send for the first customer and product it showed.
+      const built = buildCreateOrderArgs(
+        { customerId: form.customers[0].customer_id, orderDate: "", lines: [{ key: 1, productId: form.products[0].product_id, quantity: "1" }] },
+        latestAllowedDate(),
+      );
+      if (!built.ok) throw new Error(built.errors.join(" "));
+      const ordersBefore = await counts();
+
+      await removeMember(user, org);
+
+      // The submit, as the next request with the same claims: refused before any tool runs.
+      const after = await resolveTenant(env, { sub: user, org_id: org }, "req-form-submit");
+      expect(after.ok).toBe(false);
+      if (!after.ok) expect(after.reason).toBe("not_a_member");
+      expect(await counts()).toEqual(ordersBefore);
+    });
+  }
 
   it("a demoted admin loses admin tools on the next request", async () => {
     client = await connectAsTenant(await tenantFor("matrix-alice", ORG_A));

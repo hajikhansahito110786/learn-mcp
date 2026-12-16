@@ -15,7 +15,7 @@ const root = join(import.meta.dirname, "..");
 const outDir = join(root, "dist", "widgets");
 
 // One entry per widget: widgets/<name>.tsx becomes dist/widgets/<name>.html.
-const WIDGETS = ["orders-table"] as const;
+const WIDGETS = ["orders-table", "sales-chart", "order-form"] as const;
 
 // A script or style containing "</script" or "</style" would end its tag early, so escape it.
 // "<\/" means the same thing inside JavaScript strings and CSS.

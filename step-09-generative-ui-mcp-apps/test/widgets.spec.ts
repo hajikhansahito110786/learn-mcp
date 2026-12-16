@@ -19,12 +19,17 @@ import { connectAs } from "./mcp-client";
 const bundles = (env as unknown as { TEST_WIDGET_BUNDLES: Record<string, string> }).TEST_WIDGET_BUNDLES;
 
 // The tool each widget belongs to, and the file its HTML is built into.
-const LINKS = [{ tool: "list_orders", widget: WIDGETS.ordersTable, file: "dist/widgets/orders-table.html" }];
+const LINKS = [
+  { tool: "list_orders", widget: WIDGETS.ordersTable, file: "dist/widgets/orders-table.html" },
+  { tool: "get_sales_summary", widget: WIDGETS.salesChart, file: "dist/widgets/sales-chart.html" },
+  { tool: "open_order_form", widget: WIDGETS.orderForm, file: "dist/widgets/order-form.html" },
+];
 
-// Measured on 2026-12-15: orders-table.html is 874 KB (214 KB gzipped). Our own code is about
-// 6 KB; the rest is zod (444 KB, about 250 KB of it zod's translations for 40+ languages, which
-// the MCP SDK's use of zod keeps in the bundle), react-dom (205 KB) and @modelcontextprotocol/client
-// (159 KB, which ext-apps builds on). A widget growing past 1 MB means something new and large
+// Measured on 2026-12-16: orders-table.html 878 KB, sales-chart.html 879 KB, order-form.html 885 KB
+// (215 to 217 KB gzipped each). Our own code is a small part of each; the rest is zod (444 KB,
+// about 250 KB of it zod's translations for 40+ languages, which the MCP SDK's use of zod keeps in
+// the bundle), react-dom (205 KB) and @modelcontextprotocol/client (159 KB, which ext-apps builds
+// on), repeated in every widget. A widget growing past 1 MB means something new and large
 // came in: look at it before raising this.
 const MAX_WIDGET_BYTES = 1024 * 1024;
 
@@ -86,6 +91,21 @@ describe("widget tools point at ui:// resources the server serves", () => {
       expect(bundles[file], `${file} was built`).toBeDefined();
       expect(await readWidget(client, widget.uri)).toBe(bundles[file]);
     }
+  });
+
+  it("open_order_form only reads (the form orders nothing until the user submits it)", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    const t = tools.find((x) => x.name === "open_order_form");
+    expect(t?.annotations).toMatchObject({ readOnlyHint: true, openWorldHint: false });
+  });
+
+  it("create_order has no widget: the order form calls it through the host, as the signed-in user", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    const t = tools.find((x) => x.name === "create_order");
+    expect(t, "create_order is listed").toBeDefined();
+    expect(t?._meta?.ui).toBeUndefined();
+    expect(t?._meta?.["ui/resourceUri"]).toBeUndefined();
+    expect(t?.annotations?.readOnlyHint).toBe(false);
   });
 
   it("no widget resource declares CSP domains, so the host blocks every outside origin", async () => {

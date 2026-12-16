@@ -14,6 +14,8 @@
 import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import type { McpServer } from "@modelcontextprotocol/server";
 import ordersTableHtml from "../dist/widgets/orders-table.html";
+import salesChartHtml from "../dist/widgets/sales-chart.html";
+import orderFormHtml from "../dist/widgets/order-form.html";
 
 type Widget = { uri: string; name: string; description: string; html: string };
 
@@ -23,6 +25,18 @@ export const WIDGETS = {
     name: "Orders table",
     description: "Interactive table of the signed-in company's orders, shown with list_orders results.",
     html: ordersTableHtml,
+  },
+  salesChart: {
+    uri: "ui://stockroom/sales-chart.v1.html",
+    name: "Sales chart",
+    description: "Bar chart of the signed-in company's sales totals, shown with get_sales_summary results.",
+    html: salesChartHtml,
+  },
+  orderForm: {
+    uri: "ui://stockroom/order-form.v1.html",
+    name: "Order form",
+    description: "Form where the user picks a customer, products and quantities and places an order, shown with open_order_form results.",
+    html: orderFormHtml,
   },
 } as const satisfies Record<string, Widget>;
 

@@ -12,7 +12,11 @@ import { POLICY_RESULTS, addPolicyDocument, findProducts, searchPolicy } from ".
 import { POLICY_LIMITS } from "./passages.ts";
 import { EmbeddingError } from "./vectors.ts";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
-import { listOrdersOutputSchema } from "./schemas";
+import {
+  FORM_LIST_LIMIT, SUMMARY_GROUPINGS, createOrderInputSchema, createOrderOutputSchema, idSchema as id, isoDate,
+  latestAllowedDate, listOrdersOutputSchema, nameFilter, openOrderFormInputSchema, openOrderFormOutputSchema,
+  salesSummaryOutputSchema,
+} from "./schemas";
 import { WIDGETS, registerWidgets } from "./widgets";
 
 // The company, user and role come from the TenantContext that index.ts resolved for this
@@ -20,20 +24,10 @@ import { WIDGETS, registerWidgets } from "./widgets";
 // test/tenant.spec.ts fails if one ever does.
 
 const rowsSchema = z.array(z.record(z.string(), z.unknown()));
-const isoDate = z.iso.date();
-const id = z.number().int().positive().max(2147483647); // fits a Postgres int
-const totalsSchema = z.object({ orders: z.number(), units: z.number(), revenue: z.number() });
 
 // A mistake the model can fix by changing its arguments. Nothing was read or written.
 function userError(text: string) {
   return { isError: true, content: [{ type: "text" as const, text }] };
-}
-
-// "Not in the future" for whom? Clocks run up to 14 hours ahead of UTC (UTC+14), so a user in
-// Karachi (UTC+5) just after midnight is on a date that UTC has not reached yet. Allow any date that is today
-// somewhere on Earth, and nothing later.
-function latestAllowedDate(): string {
-  return new Date(Date.now() + 14 * 60 * 60 * 1000).toISOString().slice(0, 10);
 }
 
 // The refusal every admin-only tool gives a member. tenant.role was read from D1 on this
@@ -187,22 +181,21 @@ export function createServer(env: Env, tenant: TenantContext) {
   );
 
   // ---------- get_sales_summary ----------
-  server.registerTool(
+  // Shown with the SalesChart widget. The handler is unchanged: data only, never HTML.
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
+      _meta: { ui: { resourceUri: WIDGETS.salesChart.uri } },
       description:
         "Sales totals for the signed-in company, grouped by month, product or customer, with the number of orders, units and revenue per group, plus a grand total for the whole date range. Months are newest first; products and customers are highest revenue first. Use this for trends, rankings and totals instead of paging through list_orders.",
       inputSchema: z.object({
-        by: z.enum(["month", "product", "customer"]).describe("How to group the totals"),
+        by: z.enum(SUMMARY_GROUPINGS).describe("How to group the totals"),
         from: isoDate.optional().describe("Earliest order date to include, YYYY-MM-DD"),
         to: isoDate.optional().describe("Latest order date to include, YYYY-MM-DD"),
         limit: z.number().int().min(1).max(24).default(12).describe("How many groups to return, 1 to 24"),
       }),
-      outputSchema: z.object({
-        by: z.enum(["month", "product", "customer"]),
-        groups: z.array(totalsSchema.extend({ label: z.string() })),
-        grandTotal: totalsSchema,
-      }),
+      outputSchema: salesSummaryOutputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ by, from, to, limit }) => {
@@ -221,7 +214,6 @@ export function createServer(env: Env, tenant: TenantContext) {
   );
 
   // ---------- list_products ----------
-  const nameFilter = z.string().trim().min(1).max(100);
   const lookupLimit = z.number().int().min(1).max(50).default(20);
 
   server.registerTool(
@@ -281,38 +273,63 @@ export function createServer(env: Env, tenant: TenantContext) {
     },
   );
 
+  // ---------- open_order_form ----------
+  // Read-only: it only reads the company's customers and products and shows them in the
+  // OrderForm widget. Nothing is ordered here. When the user presses "Place order", the widget
+  // asks the host to call create_order; the host calls it over its own signed-in connection, so
+  // the server checks that call as the user, exactly like a create_order from the model.
+  registerAppTool(
+    server,
+    "open_order_form",
+    {
+      _meta: { ui: { resourceUri: WIDGETS.orderForm.uri } },
+      description:
+        "Open an interactive order form for the signed-in company, where the user picks a customer, products and quantities and places the order themselves. It shows up to 50 of the company's customers and products; use customerSearch or productSearch (part of a name) to narrow them. Optionally pre-fill the form with customerId and items. This tool orders nothing: when the form is shown, the user submits the order in it, so don't also call create_order for the same order.",
+      inputSchema: openOrderFormInputSchema,
+      outputSchema: openOrderFormOutputSchema,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ customerSearch, productSearch, customerId, items }) => {
+      try {
+        // One more than the form shows, to know whether there are more.
+        const customers = await listCustomers(env, tenant, { name: customerSearch ?? null, limit: FORM_LIST_LIMIT + 1 });
+        const products = await listProducts(env, tenant, { name: productSearch ?? null, limit: FORM_LIST_LIMIT + 1 });
+        const result = {
+          customers: customers.slice(0, FORM_LIST_LIMIT),
+          products: products.slice(0, FORM_LIST_LIMIT),
+          customersTruncated: customers.length > FORM_LIST_LIMIT,
+          productsTruncated: products.length > FORM_LIST_LIMIT,
+          // Only the IDs the caller sent, echoed back. The widget selects them only if they are in
+          // the lists above, which hold this company's rows alone.
+          prefill: { customerId: customerId ?? null, items: items ?? [] },
+        };
+        const more = (truncated: boolean, what: string) =>
+          truncated ? ` (the first ${FORM_LIST_LIMIT}; search by name to narrow the ${what})` : "";
+        const text =
+          `Opened the order form with ${result.customers.length} customers${more(result.customersTruncated, "customers")} and ` +
+          `${result.products.length} products${more(result.productsTruncated, "products")}. Nothing has been ordered yet. ` +
+          "If the form is shown, the user places the order in it: don't call create_order for this order yourself. " +
+          "If no form can be shown, confirm the order with the user and use create_order.\n" +
+          result.customers.map((c) => `customer ${c.customer_id}: ${c.name} (${c.city})`).join("\n") +
+          (result.customers.length ? "\n" : "") +
+          result.products.map((p) => `product ${p.product_id}: ${p.name}, list price ${p.list_price}`).join("\n");
+        return { content: [{ type: "text", text }], structuredContent: result };
+      } catch (e) {
+        return failed(e);
+      }
+    },
+  );
+
   // ---------- create_order ----------
+  // Not linked to a widget: the OrderForm calls it through the host, and the model can still call
+  // it directly. Either way the input is checked here with the same schema.
   server.registerTool(
     "create_order",
     {
       description:
         "Create one order for the signed-in company: a customer, an optional order date (default today, never in the future) and 1 to 20 lines of product and quantity. Each line's unit price is copied from the product's current list price. The order and all its lines are saved together or not at all. Get customerId from list_customers and each productId from list_products (search by name); never guess an ID. Confirm the customer, products and quantities with the user before calling this.",
-      inputSchema: z.object({
-        customerId: id.describe("The customer placing the order: a customer_id from list_customers"),
-        orderDate: isoDate.optional().describe("Order date, YYYY-MM-DD. Leave out for today. Must not be in the future."),
-        items: z
-          .array(
-            z.object({
-              productId: id.describe("The product ordered: a product_id from list_products"),
-              quantity: z.number().int().min(1).max(1000).describe("Units, 1 to 1000"),
-            }),
-          )
-          .min(1)
-          .max(20)
-          .refine((items) => new Set(items.map((i) => i.productId)).size === items.length, {
-            message: "Each productId may appear only once; add the quantities together instead.",
-          })
-          .describe("Order lines, 1 to 20, each product once"),
-      }),
-      outputSchema: z.object({
-        order: z.object({
-          order_id: z.number(),
-          order_date: z.string(),
-          customer_id: z.number(),
-          items: z.array(z.object({ product_id: z.number(), quantity: z.number(), unit_price: z.number() })),
-          total: z.number(),
-        }),
-      }),
+      inputSchema: createOrderInputSchema,
+      outputSchema: createOrderOutputSchema,
       // Not read-only, but not destructive either: it only adds rows. Not idempotent:
       // calling it twice creates two orders.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },

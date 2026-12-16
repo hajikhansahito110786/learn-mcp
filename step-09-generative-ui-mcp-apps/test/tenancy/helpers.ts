@@ -86,6 +86,7 @@ export const TOOLS_WITH_CASES = [
   "get_sales_summary",
   "list_products",
   "list_customers",
+  "open_order_form",
   "create_order",
   "list_company_members",
   "list_my_companies",
@@ -100,7 +101,11 @@ export const TOOLS_WITH_CASES = [
 // When you add a resource or prompt, add its URI (or URI template) or name here AND a
 // cross-tenant case for it in test/tenancy/, as tools.spec.ts does for tools. The step 9
 // widgets' ui:// resources have theirs in resources.spec.ts.
-export const RESOURCES_WITH_CASES: readonly string[] = ["ui://stockroom/orders-table.v1.html"];
+export const RESOURCES_WITH_CASES: readonly string[] = [
+  "ui://stockroom/orders-table.v1.html",
+  "ui://stockroom/sales-chart.v1.html",
+  "ui://stockroom/order-form.v1.html",
+];
 export const PROMPTS_WITH_CASES: readonly string[] = [];
 
 // ---------- People, in the LOCAL test D1 ----------
