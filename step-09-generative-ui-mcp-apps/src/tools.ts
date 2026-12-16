@@ -82,7 +82,7 @@ export function createServer(env: Env, tenant: TenantContext) {
   server.registerTool(
     "answer_business_question",
     {
-      description: `Answer one business question about the signed-in company's sales. Pick the best match from these named questions: ${questionList}. Use this for questions about revenue, products, customers or orders.`,
+      description: `Answer one business question about the signed-in company's sales. Pick the best match from these named questions: ${questionList}. Use this for the facts get_sales_summary can't chart: revenue by category, average order value, customers by city, slowest products, each customer's last order and the price list. For revenue, orders or units by month, product or customer, or rankings of products or customers, use get_sales_summary instead (it shows a chart).`,
       inputSchema: z.object({
         question: z.enum(QUESTION_NAMES).describe("The named question to answer"),
       }),
@@ -137,7 +137,7 @@ export function createServer(env: Env, tenant: TenantContext) {
     {
       _meta: { ui: { resourceUri: WIDGETS.ordersTable.uri } },
       description:
-        "List the signed-in company's orders, newest first, one page at a time. Each order shows its date, customer, number of lines and total. Filter by date range, customer or product. If the result has a nextCursor, pass it back as cursor (with the same filters) to get the next page. Use get_sales_summary instead for totals.",
+        "Show the signed-in company's individual orders as an interactive table, newest first, one page at a time: each order's number, date, customer, number of lines and total. Use this when the user wants to see, browse or check specific orders, for example 'show my orders from last week' or 'did Acme's order go through?'. Filter by date range, customer or product (get the IDs from list_customers or list_products; never guess one). If the result has a nextCursor, pass it back as cursor with the same filters for the next page. For counts, totals, rankings or trends, use get_sales_summary instead, even for one customer or one month.",
       inputSchema: z.object({
         from: isoDate.optional().describe("Earliest order date to include, YYYY-MM-DD"),
         to: isoDate.optional().describe("Latest order date to include, YYYY-MM-DD"),
@@ -188,7 +188,7 @@ export function createServer(env: Env, tenant: TenantContext) {
     {
       _meta: { ui: { resourceUri: WIDGETS.salesChart.uri } },
       description:
-        "Sales totals for the signed-in company, grouped by month, product or customer, with the number of orders, units and revenue per group, plus a grand total for the whole date range. Months are newest first; products and customers are highest revenue first. Use this for trends, rankings and totals instead of paging through list_orders.",
+        "Sales totals for the signed-in company, shown as a bar chart: the number of orders, units and revenue per month, per product or per customer, plus a grand total for the whole date range. Use this whenever the user asks how many, how much, which is best or how sales changed, for example 'revenue by month this year', 'my top 5 products' or 'how many orders did Acme place last month' (by customer, with that month as from and to, and limit 24 so smaller customers are included). Months are newest first; products and customers are highest revenue first. Use list_orders instead only when the user wants to see the individual orders.",
       inputSchema: z.object({
         by: z.enum(SUMMARY_GROUPINGS).describe("How to group the totals"),
         from: isoDate.optional().describe("Earliest order date to include, YYYY-MM-DD"),
@@ -284,7 +284,7 @@ export function createServer(env: Env, tenant: TenantContext) {
     {
       _meta: { ui: { resourceUri: WIDGETS.orderForm.uri } },
       description:
-        "Open an interactive order form for the signed-in company, where the user picks a customer, products and quantities and places the order themselves. It shows up to 50 of the company's customers and products; use customerSearch or productSearch (part of a name) to narrow them. Optionally pre-fill the form with customerId and items. This tool orders nothing: when the form is shown, the user submits the order in it, so don't also call create_order for the same order.",
+        "Open an interactive order form in which the user chooses a customer, products and quantities and places the order themselves. Use this whenever the user wants to place or start an order, for example 'order 5 widgets for Acme' or 'I need to place an order'. This tool orders nothing: only the user pressing Place order in the form creates the order, so never call create_order for the same order afterwards. The form lists at most 50 customers and 50 products. When the user names a customer, pass part of the name as customerSearch; when they name one product, pass part of its name as productSearch. Then the ones they mean are in the form even if the company has more than 50. Pre-fill customerId and items only with IDs from list_customers or list_products; the form drops any pre-filled ID that isn't in its list. If the host can't show the form, confirm the order with the user in the chat and use create_order.",
       inputSchema: openOrderFormInputSchema,
       outputSchema: openOrderFormOutputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
@@ -327,7 +327,7 @@ export function createServer(env: Env, tenant: TenantContext) {
     "create_order",
     {
       description:
-        "Create one order for the signed-in company: a customer, an optional order date (default today, never in the future) and 1 to 20 lines of product and quantity. Each line's unit price is copied from the product's current list price. The order and all its lines are saved together or not at all. Get customerId from list_customers and each productId from list_products (search by name); never guess an ID. Confirm the customer, products and quantities with the user before calling this.",
+        "Create one order directly, without the order form. When the user asks to place an order, prefer open_order_form, so they choose and confirm it themselves. Use create_order only when the user has confirmed the exact customer, products and quantities in the chat, or the form can't be shown, and never for an order the user already placed in the form. Create one order for the signed-in company: a customer, an optional order date (default today, never in the future) and 1 to 20 lines of product and quantity. Each line's unit price is copied from the product's current list price. The order and all its lines are saved together or not at all. Get customerId from list_customers and each productId from list_products (search by name); never guess an ID. Confirm the customer, products and quantities with the user before calling this.",
       inputSchema: createOrderInputSchema,
       outputSchema: createOrderOutputSchema,
       // Not read-only, but not destructive either: it only adds rows. Not idempotent:

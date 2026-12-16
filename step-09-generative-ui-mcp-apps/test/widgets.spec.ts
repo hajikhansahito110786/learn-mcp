@@ -173,3 +173,92 @@ describe("each built widget is one self-contained file", () => {
     }
   });
 });
+
+// ---------- Round 3: descriptions that let the model pick the right widget ----------
+//
+// The model chooses a tool from its description alone. These rules check the routing phrases (not
+// the whole text, so the wording can still be polished): each widget tool says what it shows and
+// points to its neighbour for the other cases. They check what the descriptions say, not what a
+// model does; the test prompts in Claude and ChatGPT are the real test of that.
+const ROUTING: Record<string, RegExp[]> = {
+  list_orders: [/\btable\b/i, /individual orders/i, /counts, totals, rankings or trends, use get_sales_summary/i],
+  get_sales_summary: [/\bbar chart\b/i, /how many, how much/i, /use list_orders instead only when the user wants to see the individual orders/i],
+  open_order_form: [
+    /order form/i,
+    /this tool orders nothing/i,
+    /places the order themselves/i,
+    /never call create_order for the same order/i,
+    /\bcustomerSearch\b/,
+    /\bproductSearch\b/,
+    /at most 50/i,
+  ],
+  create_order: [/prefer open_order_form/i, /never for an order the user already placed in the form/i],
+  answer_business_question: [/use get_sales_summary instead/i],
+};
+
+// Host-specific names: a description that needs one isn't portable between Claude and ChatGPT.
+const HOST_NAMES = /\bclaude\b|\bchatgpt\b|\bopenai\b|window\.openai|\banthropic\b/i;
+
+function routingOffenders(descriptions: Record<string, string | undefined>): string[] {
+  const offenders: string[] = [];
+  for (const [tool, rules] of Object.entries(ROUTING)) {
+    const text = descriptions[tool];
+    if (text === undefined) {
+      offenders.push(`${tool}: not listed`);
+      continue;
+    }
+    for (const rule of rules) if (!rule.test(text)) offenders.push(`${tool}: missing ${rule}`);
+  }
+  return offenders;
+}
+
+// Every description string in a JSON Schema (tool parameters), nested ones included.
+function schemaDescriptions(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(schemaDescriptions);
+  if (!node || typeof node !== "object") return [];
+  return Object.entries(node).flatMap(([k, v]) =>
+    k === "description" && typeof v === "string" ? [v] : schemaDescriptions(v),
+  );
+}
+
+describe("descriptions route the model to the table, the chart or the form", () => {
+  it("each widget tool says what it shows and points to its neighbour for the other cases", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    const descriptions = Object.fromEntries(tools.map((t) => [t.name, t.description]));
+    expect(routingOffenders(descriptions)).toEqual([]);
+  });
+
+  it("no tool or parameter description names a host (portable between Claude and ChatGPT)", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    const offenders: string[] = [];
+    for (const t of tools) {
+      for (const text of [t.description ?? "", ...schemaDescriptions(t.inputSchema)]) {
+        if (HOST_NAMES.test(text)) offenders.push(`${t.name}: ${text.slice(0, 60)}`);
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+
+  it("open_order_form's pre-fill parameters say IDs must come from the list tools, and search keeps them in the form", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    const props = (tools.find((t) => t.name === "open_order_form")?.inputSchema as { properties?: Record<string, { description?: string }> })
+      ?.properties ?? {};
+    expect(props.customerSearch?.description).toMatch(/more than 50/);
+    expect(props.productSearch?.description).toMatch(/more than 50/);
+    expect(props.customerId?.description).toMatch(/list_customers.*dropped/);
+    expect(props.items?.description).toMatch(/list_products.*dropped/);
+  });
+
+  it("the check itself bites: a missing phrase, a missing tool or a host name fails", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    const real = Object.fromEntries(tools.map((t) => [t.name, t.description]));
+    const without = (tool: string, phrase: RegExp) => ({ ...real, [tool]: real[tool]?.replace(phrase, "") });
+    expect(routingOffenders(without("open_order_form", /this tool orders nothing/i))).toHaveLength(1);
+    expect(routingOffenders(without("list_orders", /use get_sales_summary/i))).toHaveLength(1);
+    expect(routingOffenders(without("create_order", /prefer open_order_form/i))).toHaveLength(1);
+    expect(routingOffenders({ ...real, get_sales_summary: undefined })).toEqual(["get_sales_summary: not listed"]);
+    for (const bad of ["Works best in Claude.", "Use window.openai.callTool", "ChatGPT shows a card"]) {
+      expect(HOST_NAMES.test(bad), bad).toBe(true);
+    }
+  });
+});

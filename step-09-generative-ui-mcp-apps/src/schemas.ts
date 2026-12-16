@@ -95,13 +95,13 @@ export const formProductSchema = z.object({
 
 export const openOrderFormInputSchema = z.object({
   customerSearch: nameFilter.optional()
-    .describe("Part of a customer name, to show only matching customers in the form. Leave out to show all (up to 50)."),
+    .describe("Part of the customer's name the user gave, so that customer is in the form even if the company has more than 50. Leave out to show all (up to 50)."),
   productSearch: nameFilter.optional()
-    .describe("Part of a product name, to show only matching products in the form. Leave out to show all (up to 50)."),
+    .describe("Part of a product's name, when the order is for one product, so it is in the form even if the company has more than 50. Leave out to show all (up to 50)."),
   customerId: idSchema.optional()
-    .describe("Pre-select this customer: a customer_id from list_customers. Leave out to let the user choose."),
+    .describe("Pre-select this customer. Only a customer_id from list_customers; an ID not in the form's list is dropped. Leave out to let the user choose."),
   items: z.array(orderLineSchema).max(MAX_ORDER_LINES).optional()
-    .describe("Pre-fill these order lines (product_id from list_products, and quantity). Leave out to start empty."),
+    .describe("Pre-fill these order lines. Only product IDs from list_products; an ID not in the form's list is dropped. Leave out to start empty."),
 });
 
 export const openOrderFormOutputSchema = z.object({

@@ -23,19 +23,19 @@ export const WIDGETS = {
   ordersTable: {
     uri: "ui://stockroom/orders-table.v1.html",
     name: "Orders table",
-    description: "Interactive table of the signed-in company's orders, shown with list_orders results.",
+    description: "Interactive table of the signed-in company's individual orders, with Load more. Shown with list_orders.",
     html: ordersTableHtml,
   },
   salesChart: {
     uri: "ui://stockroom/sales-chart.v1.html",
     name: "Sales chart",
-    description: "Bar chart of the signed-in company's sales totals, shown with get_sales_summary results.",
+    description: "Bar chart of the signed-in company's orders, units or revenue by month, product or customer, with a table view. Shown with get_sales_summary.",
     html: salesChartHtml,
   },
   orderForm: {
     uri: "ui://stockroom/order-form.v1.html",
     name: "Order form",
-    description: "Form where the user picks a customer, products and quantities and places an order, shown with open_order_form results.",
+    description: "Form in which the user chooses a customer, products and quantities and places the order themselves. Shown with open_order_form; nothing is ordered until they press Place order.",
     html: orderFormHtml,
   },
 } as const satisfies Record<string, Widget>;
