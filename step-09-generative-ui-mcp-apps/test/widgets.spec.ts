@@ -1,0 +1,155 @@
+// The widgets as the server offers them (step 9), through the real MCP server and the official
+// client. Needs no database: listing tools and reading ui:// resources touch no business data.
+//
+// What these tests prove:
+// - each widget tool points (_meta.ui.resourceUri) at a ui:// resource the server really serves,
+//   with the MCP Apps mime type, and the served HTML is exactly the built file;
+// - the HTML is self-contained (no outside scripts or styles that the host's CSP would block);
+// - no tenant data is baked into a widget: two different companies and users read byte-identical
+//   HTML, so data can only reach a widget as a tool result the server checked as the user;
+// - each widget stays under its size limit.
+import { env } from "cloudflare:workers";
+import { afterEach, describe, expect, it } from "vitest";
+import type { Client } from "@modelcontextprotocol/client";
+import { RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { WIDGETS } from "../src/widgets";
+import type { TenantContext } from "../src/tenant";
+import { connectAs } from "./mcp-client";
+
+const bundles = (env as unknown as { TEST_WIDGET_BUNDLES: Record<string, string> }).TEST_WIDGET_BUNDLES;
+
+// The tool each widget belongs to, and the file its HTML is built into.
+const LINKS = [{ tool: "list_orders", widget: WIDGETS.ordersTable, file: "dist/widgets/orders-table.html" }];
+
+// Measured on 2026-12-15: orders-table.html is 874 KB (214 KB gzipped). Our own code is about
+// 6 KB; the rest is zod (444 KB, about 250 KB of it zod's translations for 40+ languages, which
+// the MCP SDK's use of zod keeps in the bundle), react-dom (205 KB) and @modelcontextprotocol/client
+// (159 KB, which ext-apps builds on). A widget growing past 1 MB means something new and large
+// came in: look at it before raising this.
+const MAX_WIDGET_BYTES = 1024 * 1024;
+
+// Two different companies, users, roles and tiers. Nothing here reaches a database: createServer
+// only registers tools and resources, and these tests call neither a data tool nor the router.
+const COMPANY_A: TenantContext = { orgId: "org-widgets-a", userId: "user-a", role: "admin", tier: "shared", requestId: "req-a" };
+const COMPANY_D: TenantContext = { orgId: "org-widgets-d", userId: "user-d", role: "member", tier: "dedicated", requestId: "req-d" };
+
+let clients: Client[] = [];
+async function connect(tenant: TenantContext) {
+  const client = await connectAs(tenant);
+  clients.push(client);
+  return client;
+}
+afterEach(async () => {
+  await Promise.all(clients.map((c) => c.close()));
+  clients = [];
+});
+
+async function readWidget(client: Client, uri: string) {
+  const { contents } = await client.readResource({ uri });
+  expect(contents).toHaveLength(1);
+  const [content] = contents;
+  expect(content.uri).toBe(uri);
+  expect(content.mimeType).toBe(RESOURCE_MIME_TYPE);
+  expect("text" in content).toBe(true);
+  return String((content as { text: string }).text);
+}
+
+describe("widget tools point at ui:// resources the server serves", () => {
+  it("each widget tool declares its widget in _meta.ui.resourceUri", async () => {
+    const { tools } = await (await connect(COMPANY_A)).listTools();
+    for (const { tool, widget } of LINKS) {
+      const t = tools.find((x) => x.name === tool);
+      expect(t, `${tool} is listed`).toBeDefined();
+      expect((t?._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri).toBe(widget.uri);
+    }
+  });
+
+  it("every resourceUri any tool declares is a resource in resources/list, with the MCP Apps mime type", async () => {
+    const client = await connect(COMPANY_A);
+    const { tools } = await client.listTools();
+    const { resources } = await client.listResources();
+    const declared = tools
+      .map((t) => (t._meta as { ui?: { resourceUri?: string } } | undefined)?.ui?.resourceUri)
+      .filter((u): u is string => typeof u === "string");
+    expect(declared.length).toBeGreaterThanOrEqual(LINKS.length); // never passes on an empty list
+    for (const uri of declared) {
+      const r = resources.find((x) => x.uri === uri);
+      expect(r, `${uri} is listed`).toBeDefined();
+      expect(r?.mimeType).toBe(RESOURCE_MIME_TYPE);
+      expect(uri).toMatch(/^ui:\/\/stockroom\/[a-z-]+\.v\d+\.html$/);
+    }
+  });
+
+  it("resources/read serves exactly the built file", async () => {
+    const client = await connect(COMPANY_A);
+    for (const { widget, file } of LINKS) {
+      expect(bundles[file], `${file} was built`).toBeDefined();
+      expect(await readWidget(client, widget.uri)).toBe(bundles[file]);
+    }
+  });
+
+  it("no widget resource declares CSP domains, so the host blocks every outside origin", async () => {
+    const client = await connect(COMPANY_A);
+    const { resources } = await client.listResources();
+    for (const { widget } of LINKS) {
+      const listed = resources.find((x) => x.uri === widget.uri);
+      expect((listed?._meta as { ui?: { csp?: unknown } } | undefined)?.ui?.csp).toBeUndefined();
+      const { contents } = await client.readResource({ uri: widget.uri });
+      expect((contents[0]._meta as { ui?: { csp?: unknown } } | undefined)?.ui?.csp).toBeUndefined();
+    }
+  });
+});
+
+describe("no tenant data in a widget", () => {
+  it("two companies (and users, roles, tiers) read byte-identical HTML that names neither of them", async () => {
+    const a = await connect(COMPANY_A);
+    const d = await connect(COMPANY_D);
+    for (const { widget } of LINKS) {
+      const asA = await readWidget(a, widget.uri);
+      const asD = await readWidget(d, widget.uri);
+      expect(asA).toBe(asD);
+      for (const t of [COMPANY_A, COMPANY_D]) {
+        expect(asA).not.toContain(t.orgId);
+        expect(asA).not.toContain(t.userId);
+      }
+    }
+  });
+});
+
+describe("each built widget is one self-contained file", () => {
+  it("loads no outside script, stylesheet, frame or base URL", () => {
+    expect(Object.keys(bundles).length).toBeGreaterThanOrEqual(LINKS.length);
+    for (const [file, html] of Object.entries(bundles)) {
+      expect(html.startsWith("<!doctype html>"), file).toBe(true);
+      expect(html, file).not.toMatch(/<script[^>]*\bsrc\s*=/i);
+      expect(html, file).not.toMatch(/<link\b/i);
+      expect(html, file).not.toMatch(/<iframe\b/i);
+      expect(html, file).not.toMatch(/<base\b/i);
+      // @import and url() are CSS loads, so they are checked in the inlined stylesheet. (In the
+      // script, a URL is only a string or a URL object; any network call from JavaScript is
+      // caught by the forbidden-API checks in architecture.spec.ts.)
+      const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/gi)].map((m) => m[1]);
+      expect(styles.length, `${file} has its stylesheet inlined`).toBe(1);
+      for (const css of styles) {
+        expect(css, file).not.toMatch(/@import\b/i);
+        expect(css, file).not.toMatch(/url\(\s*["']?\s*(https?:)?\/\//i);
+      }
+      // One inline module script and no other script element. Inside it, text such as react-dom's
+      // "<script><\/script>" string is harmless as long as nothing ends the tag early ("</script")
+      // or switches the parser into its escaped mode ("<!--").
+      const scripts = [...html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)];
+      expect(scripts.length, file).toBe(1);
+      const body = scripts[0][1];
+      expect(body, file).not.toMatch(/<\/script/i);
+      expect(body, file).not.toContain("<!--");
+      expect(html.replace(scripts[0][0], ""), file).not.toMatch(/<script\b|<\/script/i);
+      expect(html, file).toMatch(/<div id="root"><\/div>/);
+    }
+  });
+
+  it(`stays under ${MAX_WIDGET_BYTES / 1024} KB each`, () => {
+    for (const [file, html] of Object.entries(bundles)) {
+      expect(new TextEncoder().encode(html).byteLength, file).toBeLessThanOrEqual(MAX_WIDGET_BYTES);
+    }
+  });
+});

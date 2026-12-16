@@ -97,9 +97,10 @@ export const TOOLS_WITH_CASES = [
   "find_products",
   "add_policy_document",
 ] as const;
-// None registered yet. When you add one, add its URI (or URI template) or name here AND a
-// cross-tenant case for it in test/tenancy/, as tools.spec.ts does for tools.
-export const RESOURCES_WITH_CASES: readonly string[] = [];
+// When you add a resource or prompt, add its URI (or URI template) or name here AND a
+// cross-tenant case for it in test/tenancy/, as tools.spec.ts does for tools. The step 9
+// widgets' ui:// resources have theirs in resources.spec.ts.
+export const RESOURCES_WITH_CASES: readonly string[] = ["ui://stockroom/orders-table.v1.html"];
 export const PROMPTS_WITH_CASES: readonly string[] = [];
 
 // ---------- People, in the LOCAL test D1 ----------

@@ -4,8 +4,9 @@
   "description": "Stockroom's multi-tenant sales MCP server with search by meaning: pgvector on Neon, bge-m3 embeddings on Workers AI, answers that cite or abstain, and a retrieval question set.",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run --testTimeout=120000",
-    "dev": "wrangler dev",
+    "build:widgets": "node scripts/build-widgets.ts",
+    "test": "npm run build:widgets && vitest run --testTimeout=120000",
+    "dev": "npm run build:widgets && wrangler dev",
     "migrate": "node scripts/migrate-all.ts",
     "migrate:all": "node scripts/migrate-all.ts",
     "seed:tenancy": "node scripts/seed-tenancy.mjs",
@@ -15,8 +16,8 @@
     "eval:products": "node scripts/eval-products.ts",
     "try:hybrid": "node scripts/try-hybrid.ts",
     "explain:search": "node scripts/explain-search.ts",
-    "deploy": "wrangler deploy",
-    "typecheck": "wrangler types && tsc && tsc -p scripts"
+    "deploy": "npm run build:widgets && wrangler deploy",
+    "typecheck": "wrangler types && tsc && tsc -p scripts && tsc -p widgets"
   },
   "keywords": [],
   "author": "",
@@ -27,6 +28,9 @@
     "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "^26.6.11",
     "@types/pg": "^8.23.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "esbuild": "0.28.2",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12",
     "wrangler": "^4.171.1"
@@ -34,10 +38,13 @@
   "dependencies": {
     "@better-auth/cimd": "^1.7.29",
     "@better-auth/mcp": "^1.7.29",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "@modelcontextprotocol/server": "^2.4.0",
     "agents": "^0.34.1",
     "better-auth": "^1.7.29",
     "pg": "^8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "zod": "^4.6.7"
   },
   "allowScripts": {

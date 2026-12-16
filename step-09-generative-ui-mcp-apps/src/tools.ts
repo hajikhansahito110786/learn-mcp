@@ -11,6 +11,9 @@ import { INVITABLE_ROLES, inviteMember, listMembers, listMyCompanies, removeMemb
 import { POLICY_RESULTS, addPolicyDocument, findProducts, searchPolicy } from "./policy";
 import { POLICY_LIMITS } from "./passages.ts";
 import { EmbeddingError } from "./vectors.ts";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { listOrdersOutputSchema } from "./schemas";
+import { WIDGETS, registerWidgets } from "./widgets";
 
 // The company, user and role come from the TenantContext that index.ts resolved for this
 // request (resolveTenant in tenant.ts). No tool below takes a company or user ID as input;
@@ -19,14 +22,6 @@ import { EmbeddingError } from "./vectors.ts";
 const rowsSchema = z.array(z.record(z.string(), z.unknown()));
 const isoDate = z.iso.date();
 const id = z.number().int().positive().max(2147483647); // fits a Postgres int
-const orderSchema = z.object({
-  order_id: z.number(),
-  order_date: z.string(),
-  customer_id: z.number(),
-  customer_name: z.string(),
-  items: z.number(),
-  total: z.number(),
-});
 const totalsSchema = z.object({ orders: z.number(), units: z.number(), revenue: z.number() });
 
 // A mistake the model can fix by changing its arguments. Nothing was read or written.
@@ -53,6 +48,9 @@ const settingsText = (s: Settings) =>
 
 export function createServer(env: Env, tenant: TenantContext) {
   const server = new McpServer({ name: "learn-mcp-step-09", version: "1.0.0" });
+
+  // The widgets' ui:// resources (step 9). The same HTML for every company: no data inside.
+  registerWidgets(server);
 
   // Log the error code only, on a line that starts with the company (org:<orgId>). Messages and
   // details can quote row values, emails or parameters.
@@ -136,9 +134,14 @@ export function createServer(env: Env, tenant: TenantContext) {
   );
 
   // ---------- list_orders ----------
-  server.registerTool(
+  // An MCP Apps tool: _meta.ui.resourceUri tells the host which widget to show with the result.
+  // The handler still returns only data (a text summary plus structuredContent), never HTML, so a
+  // host without widgets shows the text and loses nothing.
+  registerAppTool(
+    server,
     "list_orders",
     {
+      _meta: { ui: { resourceUri: WIDGETS.ordersTable.uri } },
       description:
         "List the signed-in company's orders, newest first, one page at a time. Each order shows its date, customer, number of lines and total. Filter by date range, customer or product. If the result has a nextCursor, pass it back as cursor (with the same filters) to get the next page. Use get_sales_summary instead for totals.",
       inputSchema: z.object({
@@ -154,10 +157,7 @@ export function createServer(env: Env, tenant: TenantContext) {
           .optional()
           .describe("The nextCursor from the previous page. Leave out for the first page."),
       }),
-      outputSchema: z.object({
-        orders: z.array(orderSchema),
-        nextCursor: z.string().nullable(),
-      }),
+      outputSchema: listOrdersOutputSchema,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ from, to, customerId, productId, limit, cursor }) => {
