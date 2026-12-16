@@ -1,3 +1,5 @@
+https://learn-mcp-step-09.bootcamp-mcp-pk.workers.dev/mcp
+
 # Step 09: Generative UI with MCP Apps
 
 - Live server: https://learn-mcp-step-09.bootcamp-mcp-pk.workers.dev/mcp
@@ -19,6 +21,9 @@ Screenshots: step09-claude-table.png, step09-claude-chart.png, step09-claude-pla
 Known limits: ChatGPT wrote its own summary text (in PKR) around the same widget; a chart for one customer shows it only if it is in the top 24; product descriptions are still short.
 
 ## Reflection
-
+What I learned:
 Sir, this was amazing experience where  we created widget of each company , in ist question we asked claude and chatgpt having different emails web browser show thier company's data as step09-claude-table.png,    step09-claude-chart.png    and more snapshot which describe how both ai tools retived data of thier companied showed chats withbuttons for required categories , for adding new order showed lovely forms easy to use or call user friendly and also we checked new date incorporated in it nicely so great tools lovely learning skills
-
+What was hard and how I got past it:
+the empty new companies (fixed by seeding)   and deploy error "Worker does not exist" (fixed by deploying again
+What I will learn next on my own:
+will add products pictures and save database backup on my vps as safeside and will try integration of clawcode throught whatsup communication instruction
